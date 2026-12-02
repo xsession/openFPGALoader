@@ -150,6 +150,85 @@ FTDIpp_MPSSE::~FTDIpp_MPSSE()
 	free(_buffer);
 }
 
+void FTDIpp_MPSSE::print_open_failure_hints(int ret, const std::string &serial)
+{
+	fprintf(stderr, "  searched: vid:pid=%04x:%04x interface %c",
+		_vid, _pid, 'A' + _interface - 1);
+	if (!serial.empty())
+		fprintf(stderr, " serial=%s", serial.c_str());
+	if (_index != 0)
+		fprintf(stderr, " index=%d", _index);
+	fprintf(stderr, "\n");
+
+	if (ret == -3) {
+		fprintf(stderr,
+			"  no adapter matching these criteria was found. Possible causes:\n"
+			"    - the cable name does not match your adapter\n"
+			"      (e.g. onboard Digilent adapters usually need 'digilent' (vid:pid 0403:6010),\n"
+			"       while 'digilent_hs2'/'digilent_hs3' (0403:6014) are the standalone cables)\n"
+			"    - the adapter is not connected or not powered\n"
+			"    - a serial number or index filter was given that matches nothing\n");
+	} else {
+		fprintf(stderr,
+			"  the device exists but cannot be accessed. Possible causes:\n"
+			"    - Linux: missing udev rules or insufficient permissions\n"
+			"    - Windows: the FTDI (VCP/D2XX) driver has claimed the interface;\n"
+			"      use Zadig to install the WinUSB/libusbK driver for the JTAG interface\n"
+			"    - another program (e.g. Vivado hw_server, Digilent Adept) is using the cable\n");
+	}
+
+	/* scan for connected FTDI devices and suggest matching cable names */
+	libusb_context *usb_ctx = NULL;
+	if (libusb_init(&usb_ctx) < 0)
+		return;
+	libusb_device **dev_list = NULL;
+	const ssize_t cnt = libusb_get_device_list(usb_ctx, &dev_list);
+	if (cnt < 0) {
+		libusb_exit(usb_ctx);
+		return;
+	}
+	bool header_printed = false;
+	for (ssize_t i = 0; i < cnt; i++) {
+		struct libusb_device_descriptor desc;
+		if (libusb_get_device_descriptor(dev_list[i], &desc) != 0)
+			continue;
+		if (desc.idVendor != 0x0403)
+			continue;
+		if (!header_printed) {
+			fprintf(stderr, "  connected FTDI devices:\n");
+			header_printed = true;
+		}
+		char product[128] = "";
+		libusb_device_handle *handle = NULL;
+		if (libusb_open(dev_list[i], &handle) == 0) {
+			if (desc.iProduct != 0)
+				libusb_get_string_descriptor_ascii(handle, desc.iProduct,
+					reinterpret_cast<unsigned char *>(product), sizeof(product) - 1);
+			libusb_close(handle);
+		}
+		fprintf(stderr, "    %04x:%04x %s\n", desc.idVendor, desc.idProduct,
+			product[0] != '\0' ? product : "(description unavailable)");
+		std::string names;
+		for (const auto &entry : cable_list) {
+			const cable_t &c = entry.second;
+			if ((c.type == MODE_FTDI_SERIAL || c.type == MODE_FTDI_BITBANG) &&
+					c.vid == desc.idVendor && c.pid == desc.idProduct) {
+				if (!names.empty())
+					names += ", ";
+				names += entry.first;
+			}
+		}
+		if (!names.empty())
+			fprintf(stderr, "      matching cable name(s): %s\n", names.c_str());
+	}
+	if (!header_printed)
+		fprintf(stderr, "  no FTDI devices are currently connected\n");
+	fprintf(stderr, "  use '--scan-usb' to list all detected probes and "
+		"'--list-cables' for supported cable names\n");
+	libusb_free_device_list(dev_list, 1);
+	libusb_exit(usb_ctx);
+}
+
 void FTDIpp_MPSSE::open_device(const std::string &serial, unsigned int baudrate)
 {
 	int ret;
@@ -193,6 +272,7 @@ void FTDIpp_MPSSE::open_device(const std::string &serial, unsigned int baudrate)
 #endif
 		fprintf(stderr, "unable to open ftdi device: %d (%s)%s\n",
 			ret, ftdi_get_error_string(_ftdi), description);
+		print_open_failure_hints(ret, serial);
 		ftdi_free(_ftdi);
 		throw std::runtime_error("unable to open ftdi device");
 	}

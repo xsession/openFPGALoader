@@ -272,8 +272,14 @@ int main(int argc, char **argv)
 		}
 	}
 
+	/* track user-provided settings to distinguish them from board defaults */
+	bool user_cable = false, user_fpga_part = false, user_freq = false;
+
 	/* if a board name is specified try to use this to determine cable */
 	if (board) {
+		user_cable = args.cable[0] != '-';
+		user_fpga_part = !args.fpga_part.empty();
+		user_freq = args.freq != 0;
 		/* set pins config (only when user has not already provided
 		 * configuration
 		 */
@@ -322,7 +328,21 @@ int main(int argc, char **argv)
 
 	auto select_cable = cable_list.find(args.cable);
 	if (select_cable == cable_list.end()) {
-		printError("error : " + args.cable + " not found");
+		printError("error : cable '" + args.cable + "' is not a supported cable name");
+		/* suggest cable names sharing a common substring */
+		std::string suggestions;
+		for (const auto &entry : cable_list) {
+			const std::string &name = entry.first;
+			if (name.find(args.cable) != std::string::npos ||
+					args.cable.find(name) != std::string::npos) {
+				if (!suggestions.empty())
+					suggestions += ", ";
+				suggestions += name;
+			}
+		}
+		if (!suggestions.empty())
+			printError("did you mean: " + suggestions + "?");
+		printError("use --list-cables to display all supported cable names");
 		return EXIT_FAILURE;
 	}
 	cable = select_cable->second;
@@ -370,6 +390,39 @@ int main(int argc, char **argv)
 	// always set these
 	cable.config.index = args.cable_index;
 	cable.config.status_pin = args.status_pin;
+
+	/* display the effective configuration when a board is selected */
+	if (board) {
+		std::string freq_str;
+		if (args.freq % 1000000 == 0)
+			freq_str = std::to_string(args.freq / 1000000) + " MHz";
+		else if (args.freq % 1000 == 0)
+			freq_str = std::to_string(args.freq / 1000) + " kHz";
+		else
+			freq_str = std::to_string(args.freq) + " Hz";
+
+		std::cout << "Board '" << args.board << "' configuration:" << std::endl;
+		std::cout << "  cable     : " << args.cable;
+		if (cable.type == MODE_FTDI_SERIAL || cable.type == MODE_FTDI_BITBANG) {
+			char desc[64];
+			snprintf(desc, sizeof(desc), " (vid:pid %04x:%04x interface %c)",
+				cable.vid, cable.pid, 'A' + cable.config.interface - 1);
+			std::cout << desc;
+		}
+		std::cout << (user_cable ? " [user override]" :
+			(!board->cable_name.empty() && args.cable == board->cable_name ?
+				" [board default]" : " [fallback default]")) << std::endl;
+		std::cout << "  fpga part : "
+			<< (args.fpga_part.empty() ? "<unknown>" : args.fpga_part)
+			<< (user_fpga_part ? " [user override]" :
+				(!board->fpga_part.empty() ? " [board default]" : "")) << std::endl;
+		std::cout << "  flash type: " << (args.spi_flash_type ? "SPI" : "BPI")
+			<< " [board default]" << std::endl;
+		std::cout << "  frequency : " << freq_str
+			<< (user_freq ? " [user override]" :
+				(board->default_freq != 0 ? " [board default]" : " [cable default]"))
+			<< std::endl;
+	}
 
 	/* ----------------------- */
 	/* SPI FLASH direct access */

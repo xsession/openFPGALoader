@@ -47,9 +47,13 @@ Name: "installdrivers"; Description: "Install Xilinx Platform Cable USB drivers"
 Source: "Z:\dist\install\bin\openFPGALoader.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "Z:\dist\install\share\openFPGALoader\*"; DestDir: "{app}\share\openFPGALoader"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "Z:\dist\installer\xilinx-platform-cable-windows\*"; DestDir: "{app}\drivers\xilinx"; Flags: ignoreversion recursesubdirs createallsubdirs; Tasks: installdrivers
+; Zadig (libwdi GUI driver installer) is a general-purpose tool for installing
+; WinUSB drivers on any FTDI/JTAG cable, so install it unconditionally.
+Source: "Z:\dist\installer\xilinx-platform-cable-windows\bin\x64\zadig.exe"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
+Name: "{group}\Zadig Driver Installer"; Filename: "{app}\zadig.exe"
 Name: "{group}\{cm:UninstallProgram,{#MyAppName}}"; Filename: "{uninstallexe}"
 Name: "{commondesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 

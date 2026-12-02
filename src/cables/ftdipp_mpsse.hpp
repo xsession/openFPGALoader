@@ -52,6 +52,7 @@ class FTDIpp_MPSSE {
 
 	protected:
 		void open_device(const std::string &serial, unsigned int baudrate);
+		void print_open_failure_hints(int ret, const std::string &serial);
 		void ftdi_usb_close_internal();
 		int close_device();
 		int mpsse_write();

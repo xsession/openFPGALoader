@@ -1,0 +1,125 @@
+{
+  "name": "openfpgaloader-gui",
+  "version": "1.0.0",
+  "private": true,
+  "author": "openFPGALoader contributors",
+  "description": "Professional TypeScript control center for openFPGALoader",
+  "type": "module",
+  "scripts": {
+    "dev": "concurrently -k \"npm:dev:server\" \"npm:dev:web\"",
+    "dev:server": "tsx watch server/index.ts",
+    "dev:web": "vite",
+    "build": "tsc -p tsconfig.server.json && vite build && npm run build:electron",
+    "start": "node dist/server/server/index.js",
+    "typecheck": "tsc -p tsconfig.server.json --noEmit && tsc -p tsconfig.json --noEmit",
+    "build:electron": "node scripts/build-electron.mjs",
+    "desktop": "npm run sync:runtime && npm run build && node scripts/run-electron.mjs",
+    "pack": "npm run sync:runtime && npm run build && electron-builder --dir",
+    "dist": "npm run sync:runtime && npm run build && electron-builder",
+    "dist:win": "npm run sync:runtime && npm run build && electron-builder --win",
+    "dist:linux": "npm run sync:runtime && npm run build && electron-builder --linux",
+    "dist:mac": "npm run sync:runtime && npm run build && electron-builder --mac",
+    "sync:runtime": "node scripts/copy-runtime.mjs"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.21.2",
+    "multer": "^2.0.2"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.17",
+    "@types/express": "^4.17.23",
+    "@types/multer": "^1.4.12",
+    "@types/node": "^22.15.3",
+    "@types/react": "^18.3.20",
+    "@types/react-dom": "^18.3.7",
+    "@vitejs/plugin-react": "^4.4.1",
+    "concurrently": "^9.1.2",
+    "electron": "^43.8.11",
+    "electron-builder": "^26.18.1",
+    "esbuild": "^0.28.2",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "tsx": "^4.19.4",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5"
+  },
+  "main": "dist/electron/main.cjs",
+  "build": {
+    "appId": "org.openfpgaloader.controlcenter",
+    "productName": "openFPGALoader Control Center",
+    "copyright": "Copyright © openFPGALoader contributors",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/electron/**/*",
+      "dist/electron-backend/**/*",
+      "dist/public/**/*",
+      "assets/icon.png",
+      "assets/icon.ico",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "dist/electron-backend/**/*",
+      "dist/public/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "runtime",
+        "to": "runtime",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "npmRebuild": false,
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "${productName}-${version}-windows-${arch}.${ext}",
+      "icon": "assets/icon.ico"
+    },
+    "portable": {
+      "artifactName": "${productName}-${version}-windows-portable.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "openFPGALoader"
+    },
+    "mac": {
+      "category": "public.app-category.developer-tools",
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "artifactName": "${productName}-${version}-mac-${arch}.${ext}",
+      "icon": "assets/icon.png"
+    },
+    "linux": {
+      "category": "Development",
+      "target": [
+        "AppImage",
+        "tar.gz"
+      ],
+      "artifactName": "${productName}-${version}-linux-${arch}.${ext}",
+      "icon": "assets/icon.png"
+    }
+  }
+}

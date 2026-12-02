@@ -9,6 +9,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <cstring>
 #include <cctype>
 #include <fstream>
@@ -1791,7 +1792,7 @@ bool Xilinx::dumpFlash(uint32_t base_addr, uint32_t len)
 		printInfo("Open dump file ", false);
 		FILE *fd = fopen(_filename.c_str(), "wb");
 		if (!fd) {
-			printError("FAIL");
+			printError("FAIL: " + std::string(strerror(errno)));
 			return false;
 		}
 		printSuccess("DONE");

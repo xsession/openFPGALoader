@@ -1,5 +1,6 @@
 // SPI Flash dump operations
 #include "protocols/spiFlash.hpp"
+#include <cerrno>
 #include <cstring>
 #include "utils/display.hpp"
 #include "utils/progressBar.hpp"
@@ -47,6 +48,16 @@ bool SPIFlash::dump(const std::string &filename, const int &base_addr,
 	std::string buffer;
 	buffer.resize(dump_len);
 
+	/* Open the dump file up-front so a non-writable target path
+	 * (e.g. CWD under C:\Program Files) fails before any flash readout. */
+	printInfo("Open dump file ", false);
+	FILE *fd = fopen(filename.c_str(), "wb");
+	if (!fd) {
+		printError("FAIL: " + std::string(strerror(errno)));
+		return false;
+	}
+	printSuccess("DONE");
+
 	printInfo("dump flash (May take time)");
 
 	ProgressBar progress("Read flash ", dump_len, 50, _verbose < 0);
@@ -56,20 +67,13 @@ bool SPIFlash::dump(const std::string &filename, const int &base_addr,
 		if (0 != read(base_addr + i, (uint8_t*)&buffer[i], rd_burst)) {
 			progress.fail();
 			printError("Failed to read flash");
+			fclose(fd);
+			remove(filename.c_str());
 			return false;
 		}
 		progress.display(i);
 	}
 	progress.done();
-
-	printInfo("Open dump file ", false);
-	FILE *fd = fopen(filename.c_str(), "wb");
-	if (!fd) {
-		printError("FAIL");
-		return false;
-	} else {
-		printSuccess("DONE");
-	}
 
 	printInfo("Write flash ", false);
 

@@ -22,6 +22,7 @@
       "description": "Debug build without optional libusb/libftdi features so configure works on a plain MinGW setup.",
       "inherits": "windows-base",
       "cacheVariables": {
+        "USE_PKGCONFIG": "OFF",
         "ENABLE_CABLE_ALL": "OFF",
         "ENABLE_VENDORS_ALL": "OFF",
         "ENABLE_USB_SCAN": "OFF",
@@ -55,6 +56,25 @@
       "displayName": "Windows Debug (full feature set)",
       "description": "Debug build with the project's default feature set. Requires pkg-config packages such as libusb-1.0 and libftdi1.",
       "inherits": "windows-base"
+    },
+    {
+      "name": "windows-release-base",
+      "hidden": true,
+      "generator": "MinGW Makefiles",
+      "binaryDir": "${sourceDir}/out/build/${presetName}",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+      }
+    },
+    {
+      "name": "windows-release-static-full",
+      "displayName": "Windows Release (full feature set, static)",
+      "description": "Release build with the project's default feature set and statically linked MinGW dependencies. Suitable for redistribution when libusb/libftdi development packages are available.",
+      "inherits": "windows-release-base",
+      "cacheVariables": {
+        "BUILD_STATIC": "ON"
+      }
     }
   ],
   "buildPresets": [
@@ -68,6 +88,13 @@
     {
       "name": "windows-debug-full",
       "configurePreset": "windows-debug-full",
+      "targets": [
+        "openFPGALoader"
+      ]
+    },
+    {
+      "name": "windows-release-static-full",
+      "configurePreset": "windows-release-static-full",
       "targets": [
         "openFPGALoader"
       ]

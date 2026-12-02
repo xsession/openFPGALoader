@@ -34,6 +34,7 @@ mkdir -p "${INSTALLER_INPUT_DIR}"
 unzip -q "${XPCU_DRIVER_ARCHIVE}" -d "${INSTALLER_INPUT_DIR}"
 require_file "${XPCU_DRIVER_DIR}/install.ps1" "Xilinx Platform Cable Windows installer script"
 require_file "${XPCU_DRIVER_DIR}/bin/x64/wdi-simple.exe" "x64 libwdi helper"
+require_file "${XPCU_DRIVER_DIR}/bin/x64/zadig.exe" "x64 Zadig driver installer"
 require_file "${XPCU_DRIVER_DIR}/bin/x86/wdi-simple.exe" "x86 libwdi helper"
 
 echo "Building Windows installer..."

@@ -25,6 +25,10 @@ Also checkout the vendor-specific documentation:
 
 OpenFPGALoader has a dedicated channel: [#openFPGALoader at libera.chat](https://web.libera.chat/#openFPGALoader).
 
+## Control Center GUI
+
+A TypeScript/React desktop and browser control center is available in [`gui/`](gui/). It provides guided operation construction, uploads, live output streaming, hardware catalogs, executable discovery, and Windows/macOS/Linux desktop packaging. On Windows, use [`start-gui.bat`](start-gui.bat) for a double-click launcher; pass `--dev` to force a development rebuild instead of using an existing packaged application. See [`gui/README.md`](gui/README.md) for usage and packaging instructions.
+
 ## Quick Usage
 
 `arty` in the example below is one of the many FPGA board configurations listed [here](https://xsession.github.io/openFPGALoader/compatibility/boards/).
