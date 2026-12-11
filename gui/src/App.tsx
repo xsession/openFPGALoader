@@ -89,11 +89,43 @@ function Field({ label, hint, children, wide }: { label: string; hint?: string; 
   </label>;
 }
 
-function TextField(props: { label: string; value: string; onChange: (value: string) => void; placeholder?: string; hint?: string; wide?: boolean; type?: string }) {
+function TextField(props: { label: string; value: string; onChange: (value: string) => void; placeholder?: string; hint?: string; wide?: boolean; type?: string; list?: string }) {
   return <Field label={props.label} hint={props.hint} wide={props.wide}>
-    <input value={props.value} type={props.type ?? 'text'} placeholder={props.placeholder} spellCheck={false}
+    <input value={props.value} type={props.type ?? 'text'} placeholder={props.placeholder} spellCheck={false} list={props.list}
       onChange={event => props.onChange(event.target.value)} />
   </Field>;
+}
+
+const formKey = 'ofl-operation-form';
+const tabIds: Tab[] = ['program', 'hardware', 'flash', 'diagnostics', 'xvc', 'catalogs', 'settings'];
+const query = new URLSearchParams(window.location.search);
+// Inside another application's frame the brand block is dropped: the host already says what this is.
+const embedded = query.get('embed') === '1' || window.self !== window.top;
+
+/** The last form of this browser, with what a link names on top: `?part=`, `?board=`, `?cable=`, `?mode=`. */
+function initialForm(): OperationForm {
+  let form = defaultOperationForm;
+  try {
+    const stored = JSON.parse(window.localStorage.getItem(formKey) ?? 'null') as Partial<OperationForm> | null;
+    if (stored && typeof stored === 'object') form = { ...defaultOperationForm, ...stored };
+  } catch { /* a damaged entry is ignored */ }
+  const named: Partial<OperationForm> = {};
+  if (query.get('part')) named.fpgaPart = query.get('part') as string;
+  if (query.get('board')) named.board = query.get('board') as string;
+  if (query.get('cable')) named.cable = query.get('cable') as string;
+  const mode = query.get('mode');
+  if (mode === 'write-sram' || mode === 'write-flash' || mode === 'dump-flash' || mode === 'auto') named.programMode = mode;
+  return { ...form, ...named };
+}
+
+function initialTab(): Tab {
+  const wanted = query.get('tab') as Tab | null;
+  return wanted && tabIds.includes(wanted) ? wanted : 'program';
+}
+
+/** First column of a `--list-…` table, header line left out. */
+function catalogNames(output: string): string[] {
+  return output.split(/\r?\n/).slice(1).map(line => line.trim().split(/\s+/)[0]).filter(name => name && !name.startsWith('-'));
 }
 
 function SelectField(props: { label: string; value: string; onChange: (value: string) => void; options: Array<[string, string]>; hint?: string }) {
@@ -127,8 +159,9 @@ function StatusPill({ status }: { status: JobStatus }) {
 }
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<Tab>('program');
-  const [form, setForm] = useState<OperationForm>(defaultOperationForm);
+  const [activeTab, setActiveTab] = useState<Tab>(initialTab);
+  const [form, setForm] = useState<OperationForm>(initialForm);
+  const [catalogFilter, setCatalogFilter] = useState('');
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [healthError, setHealthError] = useState('');
   const [executableInput, setExecutableInput] = useState('');
@@ -193,6 +226,26 @@ export default function App() {
 
   useEffect(() => { consoleRef.current?.scrollTo({ top: consoleRef.current.scrollHeight }); }, [events]);
   useEffect(() => { window.localStorage.setItem('ofl-console-open', consoleOpen ? '1' : '0'); }, [consoleOpen]);
+  useEffect(() => { window.localStorage.setItem(formKey, JSON.stringify(form)); }, [form]);
+  // Board and cable names for the suggestions of the Target fields, asked once the engine is there.
+  useEffect(() => {
+    if (!health?.available) return;
+    for (const kind of ['boards', 'cables'] as CatalogKind[]) {
+      api<{ output: string }>(`/api/catalog/${kind}`)
+        .then(result => setCatalogs(current => current[kind]?.output ? current : { ...current, [kind]: { output: result.output, loading: false } }))
+        .catch(() => undefined);
+    }
+  }, [health?.available]);
+  const boardNames = useMemo(() => catalogNames(catalogs.boards?.output ?? ''), [catalogs.boards?.output]);
+  const cableNames = useMemo(() => catalogNames(catalogs.cables?.output ?? ''), [catalogs.cables?.output]);
+  const shownCatalog = useMemo(() => {
+    const output = catalogs[catalogKind]?.output ?? '';
+    const words = catalogFilter.toLowerCase().split(/\s+/).filter(Boolean);
+    if (words.length === 0) return output;
+    const lines = output.split(/\r?\n/);
+    const kept = lines.slice(1).filter(line => words.every(word => line.toLowerCase().includes(word)));
+    return [lines[0], ...kept].join('\n') + `\n\n${kept.length} of ${Math.max(lines.filter(Boolean).length - 1, 0)} lines match`;
+  }, [catalogFilter, catalogKind, catalogs]);
   useEffect(() => { window.localStorage.setItem('ofl-jobs-panel-width', String(jobsPanelWidth)); }, [jobsPanelWidth]);
   useEffect(() => { window.localStorage.setItem('ofl-command-log-width', String(commandLogWidth)); }, [commandLogWidth]);
 
@@ -419,9 +472,11 @@ export default function App() {
     </article>;
   }
 
-  return <div className="app-shell">
+  return <div className={embedded ? 'app-shell embedded' : 'app-shell'}>
+    <datalist id="ofl-boards">{boardNames.map(name => <option key={name} value={name} />)}</datalist>
+    <datalist id="ofl-cables">{cableNames.map(name => <option key={name} value={name} />)}</datalist>
     <aside className="sidebar">
-      <div className="brand"><div className="brand-mark">OF</div><div><strong>openFPGALoader</strong><span>Control Center</span></div></div>
+      {!embedded && <div className="brand"><div className="brand-mark">OF</div><div><strong>openFPGALoader</strong><span>Control Center</span></div></div>}
       <nav>{tabs.map(tab => <button key={tab.id} className={activeTab === tab.id ? 'nav-item active' : 'nav-item'} onClick={() => setActiveTab(tab.id)}>
         <span>{tab.label}</span><small>{tab.detail}</small>
       </button>)}</nav>
@@ -461,8 +516,10 @@ export default function App() {
           </Card>
           <Card title="Target" eyebrow="Device selection">
             <div className="form-grid three">
-              <TextField label="Board" value={form.board} onChange={board => patch({ board })} placeholder="arty" hint="May be used instead of cable." />
-              <TextField label="Cable" value={form.cable} onChange={cable => patch({ cable })} placeholder="cmsisdap" />
+              <TextField label="Board" value={form.board} onChange={board => patch({ board })} placeholder="arty" list="ofl-boards"
+                hint={form.board && boardNames.length > 0 && !boardNames.includes(form.board) ? 'Not a board name this openFPGALoader lists.' : `May be used instead of cable.${boardNames.length ? ` ${boardNames.length} boards known.` : ''}`} />
+              <TextField label="Cable" value={form.cable} onChange={cable => patch({ cable })} placeholder="cmsisdap" list="ofl-cables"
+                hint={form.cable && cableNames.length > 0 && !cableNames.includes(form.cable) ? 'Not a cable name this openFPGALoader lists.' : cableNames.length ? `${cableNames.length} cables known.` : undefined} />
               <TextField label="Device" value={form.device} onChange={device => patch({ device })} placeholder="/dev/ttyUSB0 or COMx" />
               <TextField label="JTAG frequency" value={form.freq} onChange={freq => patch({ freq })} placeholder="6M, 6000000" />
               <TextField label="Chain index" value={form.indexChain} onChange={indexChain => patch({ indexChain })} placeholder="0" />
@@ -591,10 +648,11 @@ export default function App() {
         </>}
 
         {activeTab === 'catalogs' && <Card title="Supported hardware catalogs" eyebrow="Live CLI data" actions={<button className="button ghost" onClick={() => loadCatalog(catalogKind)}>Refresh</button>}>
-          <div className="catalog-tabs">{(Object.keys(catalogLabels) as CatalogKind[]).map(kind => <button key={kind} className={catalogKind === kind ? 'active' : ''} onClick={() => loadCatalog(kind)}>{catalogLabels[kind]}</button>)}</div>
+          <div className="catalog-tabs">{(Object.keys(catalogLabels) as CatalogKind[]).map(kind => <button key={kind} className={catalogKind === kind ? 'active' : ''} onClick={() => loadCatalog(kind)}>{catalogLabels[kind]}</button>)}
+            <input className="catalog-filter" type="search" value={catalogFilter} spellCheck={false} placeholder="Filter lines, for example xc7a or winbond" aria-label="Filter the catalog" onChange={event => setCatalogFilter(event.target.value)} /></div>
           {catalogs[catalogKind]?.loading ? <div className="empty-state">Loading {catalogLabels[catalogKind]}…</div> :
             catalogs[catalogKind]?.error ? <div className="empty-state error">{catalogs[catalogKind]?.error}</div> :
-              <pre className="catalog-output">{catalogs[catalogKind]?.output || `Select refresh to query openFPGALoader --list-${catalogKind === 'fpga' ? 'fpga' : catalogKind}.`}</pre>}
+              <pre className="catalog-output">{shownCatalog || `Select refresh to query openFPGALoader --list-${catalogKind === 'fpga' ? 'fpga' : catalogKind}.`}</pre>}
         </Card>}
 
         {activeTab === 'settings' && <>

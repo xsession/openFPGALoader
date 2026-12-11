@@ -142,3 +142,7 @@ For reliable operation, set an absolute path in **Settings** after building open
 - Browse buttons open the operating-system file picker and insert the selected local path directly. Upload buttons copy the selected file into the backend upload directory and insert that server-local path instead.
 - Manual paths may also be typed directly. In browser mode, relative paths are interpreted from the repository root. In desktop mode, relative paths are interpreted from the user home directory unless `OFL_REPO_ROOT` is set.
 - Flash writes, protection changes, and bulk erase operations can permanently modify target memory. Always review the generated command before running.
+
+## Embedding and links
+
+`OFL_EMBED_ORIGINS` lists the loopback origins that may show the page in a frame; without it `X-Frame-Options: DENY` stays. Links: `?part=`, `?board=`, `?cable=`, `?mode=`, `?tab=`, `?embed=1` (no brand block). The operation form is kept in the browser between visits.

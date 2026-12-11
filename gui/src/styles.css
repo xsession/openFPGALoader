@@ -571,3 +571,5 @@ body.panel-resizing .panel-resizer { pointer-events: auto; }
   .command-log { border-right: 0; border-bottom: 1px solid var(--line); }
 }
 @media (max-width: 720px) { .programmer-grid { grid-template-columns: 1fr; } }
+
+.catalog-filter { margin-left: auto; min-width: 16rem; flex: 0 1 22rem; }

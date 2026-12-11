@@ -37,15 +37,18 @@ const upload = multer({
 });
 
 const loopbackOrigin = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/i;
+// Loopback origins that may show the page in a frame (space separated), for a local application that embeds this one.
+const embedOrigins = (process.env.OFL_EMBED_ORIGINS ?? '').split(/\s+/).filter(origin => loopbackOrigin.test(origin));
+const frameAncestors = embedOrigins.length ? embedOrigins.join(' ') : "'none'";
 app.use(cors({
   origin: (origin, callback) => callback(null, !origin || loopbackOrigin.test(origin))
 }));
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'no-referrer');
-  res.setHeader('X-Frame-Options', 'DENY');
+  if (embedOrigins.length === 0) res.setHeader('X-Frame-Options', 'DENY');
   if (!req.path.startsWith('/api/')) {
-    res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'");
+    res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors " + frameAncestors);
   }
   const origin = req.headers.origin;
   if (origin && !loopbackOrigin.test(origin)) return res.status(403).json({ error: 'Cross-origin access denied' });
