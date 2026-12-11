@@ -2,7 +2,7 @@ import cors from 'cors';
 import express from 'express';
 import multer from 'multer';
 import { spawn, execFile, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
@@ -181,12 +181,14 @@ function parseScanUsbOutput(output: string): ScanRow[] {
   if (headerIndex < 0) return [];
   const header = lines[headerIndex];
   const labels = ['Bus', 'device', 'vid:pid', 'probe_type', 'manufacturer', 'serial', 'product', 'open_error'];
+  // open_error is printed only by newer versions; without it product runs to the end of the line.
   const starts = labels.map(label => header.indexOf(label));
-  if (starts.some(index => index < 0)) return [];
+  if (starts.slice(0, 7).some(index => index < 0)) return [];
 
   const column = (line: string, index: number) => {
     const start = starts[index];
-    const end = index + 1 < starts.length ? starts[index + 1] : undefined;
+    if (start < 0) return '';
+    const end = starts.slice(index + 1).find(next => next >= 0);
     return line.slice(start, end).trim();
   };
 
@@ -332,6 +334,20 @@ function browseCommand(): { executable: string; args: string[] } | null {
   if (process.platform === 'linux') return { executable: 'zenity', args: ['--file-selection', '--title=Select file'] };
   return null;
 }
+
+// Whether a path the form names is a file, for the checks before Run; relative paths are taken from
+// the folder openFPGALoader runs in.
+app.get('/api/file', (req, res) => {
+  const wanted = String(req.query.path ?? '').trim();
+  if (!wanted) return res.json({ exists: false });
+  const resolved = path.resolve(repoRoot, wanted);
+  try {
+    const info = statSync(resolved);
+    res.json({ exists: info.isFile(), directory: info.isDirectory(), size: info.size, modified: info.mtime.toISOString(), path: resolved });
+  } catch {
+    res.json({ exists: false, path: resolved });
+  }
+});
 
 app.post('/api/browse', (_req, res) => {
   const command = browseCommand();

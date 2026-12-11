@@ -14,6 +14,16 @@ A professional TypeScript GUI for `openFPGALoader`. It provides a local browser-
 - Resizable jobs, command-log, and console panels
 - Configurable executable discovery for Windows, Linux, and macOS
 
+## First load
+
+The Program page goes in three steps: the programmer (Find connected programmers lists the USB
+probes; each offers the boards of its maker as one click, and the cable profile named after its maker
+is chosen), the bitstream (its size and date are shown, a missing file is flagged, recently loaded
+files are offered while typing) and the operation. The Run button names what it does (Load into
+SRAM, Write to flash, Read flash to file), stays off with the reason above the page while something
+is missing, asks before anything that writes non-volatile memory, and runs on Ctrl+Enter. The line
+under the title bar says how the last run ended: its duration, or its exit code and last output line.
+
 ## Feature coverage
 
 The operation model exposes the current openFPGALoader feature surface, including:

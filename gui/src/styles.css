@@ -573,3 +573,31 @@ body.panel-resizing .panel-resizer { pointer-events: auto; }
 @media (max-width: 720px) { .programmer-grid { grid-template-columns: 1fr; } }
 
 .catalog-filter { margin-left: auto; min-width: 16rem; flex: 0 1 22rem; }
+
+/* readiness, result and progressive disclosure */
+.readiness { display: flex; flex-direction: column; gap: 4px; margin: 0 22px 8px; }
+.readiness-item { padding: 6px 10px; border-left: 3px solid #d9a441; background: rgba(217, 164, 65, .08); color: #f1d9a6; font-size: 11px; }
+.readiness-item.blocker { border-left-color: #ff6b81; background: rgba(255, 107, 129, .08); color: #ffc2cc; }
+.result { display: flex; align-items: center; gap: 12px; margin: 0 22px 8px; padding: 7px 10px; border: 1px solid var(--line-strong); font-size: 11px; }
+.result strong { white-space: nowrap; }
+.result span { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; font-family: var(--mono, monospace); }
+.result-succeeded { border-color: rgba(55, 201, 120, .5); } .result-succeeded strong { color: #7fe3ad; }
+.result-failed { border-color: rgba(255, 107, 129, .55); } .result-failed strong { color: #ff8fa1; }
+.result-running strong, .result-queued strong { color: #ffb466; }
+.button.primary.persistent { background: linear-gradient(180deg, #ff7a7a, #d63a3a); }
+.selection-summary { margin-bottom: 10px; font-size: 12px; color: var(--muted); }
+.selection-summary b { color: var(--text, #e8edf2); }
+button.link { background: none; border: 0; color: #ffad5c; cursor: pointer; text-decoration: underline; font-size: 11px; margin-left: 6px; padding: 0; }
+.empty-inline { padding: 10px; color: var(--muted); border: 1px dashed var(--line-strong); font-size: 11px; margin-top: 8px; }
+.programmer-grid { margin-top: 10px; }
+details.more { margin-top: 10px; }
+details.more > summary { cursor: pointer; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; padding: 4px 0; }
+details.more[open] > summary { margin-bottom: 8px; }
+.field.bad input { border-color: #ff6b81; }
+.field.bad small { color: #ff8fa1; }
+
+.board-choices { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin: 8px 0; font-size: 11px; color: var(--muted); }
+.board-choices > span { margin-right: 4px; }
+.chip { border: 1px solid var(--line-strong); background: var(--panel-3); color: var(--text); padding: 3px 8px; font-size: 11px; cursor: pointer; font-family: inherit; }
+.chip:hover { border-color: var(--accent); }
+.chip.active { border-color: var(--accent); background: var(--accent-soft); color: #ffc58f; }
