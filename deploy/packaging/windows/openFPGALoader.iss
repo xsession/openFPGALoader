@@ -42,6 +42,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 Name: "addpath"; Description: "Add openFPGALoader to system PATH"; GroupDescription: "Installation options:"
 Name: "installdrivers"; Description: "Install Xilinx Platform Cable USB drivers"; GroupDescription: "Driver installation:"; Flags: unchecked
+Name: "xpcuaccelerated"; Description: "Enable accelerated XPCU JTAG transfers (sets OPENFPGALOADER_XPCU_ACCELERATED=1)"; GroupDescription: "Xilinx Platform Cable USB:"; Flags: unchecked
 
 [Files]
 Source: "Z:\dist\install\bin\openFPGALoader.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -56,6 +57,11 @@ Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
 Name: "{group}\Zadig Driver Installer"; Filename: "{app}\zadig.exe"
 Name: "{group}\{cm:UninstallProgram,{#MyAppName}}"; Filename: "{uninstallexe}"
 Name: "{commondesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
+
+[Registry]
+; Persist the XPCU accelerated-mode override for the installing user when the
+; optional task is selected. ChangesEnvironment=yes broadcasts the update.
+Root: HKCU; Subkey: "Environment"; ValueType: string; ValueName: "OPENFPGALOADER_XPCU_ACCELERATED"; ValueData: "1"; Tasks: xpcuaccelerated; Flags: uninsdeletevalue
 
 [Run]
 ; libwdi generates the signed-driver-compatible INF/CAT payload for each live

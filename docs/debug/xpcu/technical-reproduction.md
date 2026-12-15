@@ -278,6 +278,14 @@ TDO stuck at 0
 been configured. The external Spartan-6 cannot be reached through that state.
 Do not debug the SP605 ribbon or its IDCODE until the internal overlay loads.
 
+A related case was found on a DLC9LP (original Platform Cable USB): its factory
+FX2 EEPROM firmware `0405` never initializes the CPLD at all (`CPLD version:
+0000`, `status 0x40`), the accelerated prime stalls endpoint zero, and every
+retry fails until a power cycle. Reloading `xusb_xlp.hex` (`0x0517`) into FX2
+RAM configures the CPLD (`0x0012`) and restores the full accelerated path.
+Current builds perform this recovery automatically; see
+[DLC9LP CPLD recovery notes](dlc9lp-cpld-recovery.md).
+
 Binary strings in `libImpactComm.dll` show the vendor sequence uses
 `playxsvf`, with `fpga`, `cpld`, and `cpld2` modes. The 734,080-byte
 `xusb_xp2.fmwr` begins with version/comment metadata and a proprietary Xilinx

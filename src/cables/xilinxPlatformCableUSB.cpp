@@ -113,6 +113,17 @@ std::string findUpgradeFirmware(uint16_t pid)
 	return fileExists(packaged) ? packaged : std::string();
 }
 
+std::string findXlpRecoveryFirmware()
+{
+	const char *env = std::getenv("OPENFPGALOADER_XUSB_XLP_FIRMWARE");
+	if (env != nullptr && env[0] != '\0') {
+		const std::string env_path = PathHelper::absolutePath(env);
+		if (fileExists(env_path))
+			return env_path;
+	}
+	return findPackagedFirmwareLeaf("xusb_xlp.hex");
+}
+
 uint16_t firmwareHexVersion(const std::string &path)
 {
 	std::ifstream firmware(path);
@@ -531,7 +542,45 @@ XilinxPlatformCableUSB::XilinxPlatformCableUSB(const uint16_t vid,
 	configureXpcuUsbInterface(fx2.get());
 	waitForXpcuControlReady(fx2.get());
 
-	const uint16_t fx2_firmware_version = displayCableVersion();
+	uint16_t cpld_version = 0;
+	uint16_t fx2_firmware_version = displayCableVersion(&cpld_version);
+
+	/* Some Platform Cable USB units (e.g. DLC9LP) boot firmware that never
+	 * initializes the cable CPLD: the version reads 0x0000 with the factory
+	 * EEPROM image, or 0xfffe after the XP2 image leaves the internal
+	 * logic unconfigured. The accelerated engine cannot prime and a failed
+	 * prime stalls endpoint zero until the next power cycle. The XLP image
+	 * initializes the CPLD correctly, so reload it once when the CPLD
+	 * reports an invalid version and XLP is not already running. */
+	const bool cpld_invalid = cpld_version == 0x0000 ||
+		cpld_version == 0xfffe;
+	if (cpld_invalid && fx2_firmware_version != 0x0517 &&
+			!xpcuBoolEnv("OPENFPGALOADER_XPCU_SKIP_XLP_RECOVERY")) {
+		const std::string xlp_firmware = findXlpRecoveryFirmware();
+		if (!xlp_firmware.empty()) {
+			printWarn("XPCU CPLD version is " + std::string(cpld_version == 0x0000 ?
+					"0000" : "fffe") + "; loading " + xlp_firmware +
+				" to initialize cable logic");
+			if (fx2->reload_firmware(xlp_firmware,
+					XPCU_INITIALIZED_VID, XPCU_INITIALIZED_PID)) {
+				configureXpcuUsbInterface(fx2.get());
+				waitForXpcuControlReady(fx2.get());
+				fx2_firmware_version = displayCableVersion(&cpld_version);
+				if (cpld_version == 0x0000 || cpld_version == 0xfffe)
+					printWarn("XPCU CPLD still reports an invalid version;"
+						" this cable may need the Xilinx .fmwr internal-logic"
+						" image that openFPGALoader does not implement");
+				else
+					printInfo("XPCU cable logic recovery firmware loaded");
+			} else {
+				printWarn("XPCU cable logic recovery firmware reload failed");
+			}
+		} else {
+			printWarn("XPCU CPLD version is invalid and xusb_xlp.hex was not found;"
+				" set OPENFPGALOADER_XUSB_XLP_FIRMWARE or OPENFPGALOADER_DATA_DIR");
+		}
+	}
+
 	if (!xpcuForceControlBitbang() &&
 			fx2_firmware_version != 0x0404 &&
 			!xpcuExplicitControlBitbang())
@@ -1017,7 +1066,7 @@ bool XilinxPlatformCableUSB::enableDevice(bool enable)
 	return true;
 }
 
-uint16_t XilinxPlatformCableUSB::displayCableVersion()
+uint16_t XilinxPlatformCableUSB::displayCableVersion(uint16_t *cpld_version)
 {
 	uint8_t buf[2];
 
@@ -1035,6 +1084,8 @@ uint16_t XilinxPlatformCableUSB::displayCableVersion()
 			buf, 2, XPCU_VERSION_CPLD, "CPLD version"))
 		throw std::runtime_error("Unable to read CPLD version.");
 	const uint16_t cpld_firmware = ((uint16_t)buf[1] << 8) | buf[0];
+	if (cpld_version != nullptr)
+		*cpld_version = cpld_firmware;
 
 	if (!xpcuReadCtrlRetry(fx2.get(), XPCU_BREQUEST, XPCU_CMD_GET_VERSION,
 			buf, 2, XPCU_VERSION_CONST1, "const 1"))

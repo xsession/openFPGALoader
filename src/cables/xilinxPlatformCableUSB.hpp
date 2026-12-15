@@ -82,8 +82,10 @@ class XilinxPlatformCableUSB : public JtagInterface {
 
 	/*!
 	 * \brief display fx2 & CPLD firmwares version
+	 * \param[out] cpld_version optional storage for the CPLD firmware version
+	 * \return FX2 firmware version
 	 */
-	uint16_t displayCableVersion();
+	uint16_t displayCableVersion(uint16_t *cpld_version = nullptr);
 
 	/*!
 	 * \brief enable device output

@@ -108,7 +108,9 @@ built-in behavior. Workflow examples: [usage tutorial](usage.md); internals:
 | `OPENFPGALOADER_XUSB_FIRMWARE` | explicit XPCU boot HEX |
 | `OPENFPGALOADER_XUSB_XLP_FIRMWARE` / `_XP2_FIRMWARE` | explicit XPCU second-stage HEX |
 | `OPENFPGALOADER_XPCU_CONTROL_BITBANG=1` | force XPCU control-transfer JTAG |
+| `OPENFPGALOADER_XPCU_ACCELERATED=1` | force XPCU accelerated bulk engine (default off on Windows) |
 | `OPENFPGALOADER_XPCU_SKIP_FIRMWARE_UPGRADE=1` | skip FX2 second-stage reloads |
+| `OPENFPGALOADER_XPCU_SKIP_XLP_RECOVERY=1` | skip automatic `xusb_xlp.hex` reload when cable CPLD reports version `0000` |
 
 ## Defaults worth knowing
 
