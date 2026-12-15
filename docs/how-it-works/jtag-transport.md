@@ -1,33 +1,42 @@
-# How it works: JTAG transport
+# Theory of operation — JTAG transport
 
-JTAG (IEEE 1149.1) is the default and most expressive path in
-openFPGALoader: it can identify every device on a chain, configure the FPGA
-in SRAM, and — through a bridge — reach the configuration flash. This page
-explains the JTAG model the tool implements, so you can read its output and
-diagnose failures.
+JTAG (IEEE 1149.1) is the default path: it identifies every device on a
+chain, configures the FPGA in SRAM, and — through a bridge — reaches the
+configuration flash. This page is the model the tool implements, so you can
+read its output and diagnose failures.
 
-## The TAP and the four signals
-
-Every JTAG device contains a Test Access Port (TAP) driven by four signals:
+## TAP and the four signals
 
 | Signal | Role |
 |---|---|
-| **TCK** | clock — all transitions happen on TCK edges |
-| **TMS** | TAP state select — a sequence of TMS values moves the TAP between states |
-| **TDI** | data in — bits are shifted into the device on TCK edges |
-| **TDO** | data out — the device shifts bits out on TCK edges |
+| **TCK** | clock — all transitions happen on its edges |
+| **TMS** | TAP state select — sequences move the TAP between states |
+| **TDI** | data in — bits shifted into the device |
+| **TDO** | data out — bits shifted out |
 
-The TAP state machine has 16 states; the three that matter in practice are
-**Test-Logic-Reset** (entered by holding TMS high for five clocks),
-**Shift-DR** (data register shifting), and **Shift-IR** (instruction
-register shifting). The `Jtag` engine (`src/protocols/jtag.cpp`) owns this
-state bookkeeping; cable adapters only have to deliver accurate
-TMS/TDI/TCK waveforms and sample TDO.
+The TAP has 16 states; three matter in practice: **Test-Logic-Reset**
+(TMS high for five clocks), **Shift-DR**, **Shift-IR**. The `Jtag` engine
+(`src/protocols/jtag.cpp`) owns this bookkeeping; adapters only deliver
+waveforms and sample TDO.
+
+```mermaid
+stateDiagram-v2
+    [*] --> TLR: TMS=1 ×5 clocks
+    TLR --> SDR: capture → shift → update
+    TLR --> SIR: capture → shift → update
+    SDR --> TLR
+    SIR --> TLR
+    note right of SDR
+        data register: IDCODE, config bits, SPI bytes
+    end note
+    note right of SIR
+        instruction register: select next DR
+    end note
+```
 
 ## IDCODE: how devices identify themselves
 
-Each device stores a 32-bit **IDCODE** in its data register. Shifting it out
-is how the chain is discovered:
+Each device shifts out a 32-bit IDCODE, **LSB first**:
 
 ```text
  31      28 27          20  19        5 4      1 0
@@ -36,10 +45,9 @@ is how the chain is discovered:
 └──────────┴───────────────┴───────────┴───┘
 ```
 
-Bits are shifted out **LSB first**, so the first byte you read is the least
-significant. The manufacturer ID (bits 4:1) is the quick fingerprint:
+The manufacturer field (bits 4:1) is the quick fingerprint:
 
-| Manufacturer | ID (bits 4:1) | LSB-first low byte |
+| Manufacturer | bits 4:1 | LSB-first low byte |
 |---|---|---|
 | Xilinx/AMD | 0x049 | `0x93` |
 | Lattice | 0x021 | `0x43` |
@@ -48,20 +56,14 @@ significant. The manufacturer ID (bits 4:1) is the quick fingerprint:
 | Efinix | 0x53C | `0x35` |
 | Anlogic | 0x61A | `0x35` |
 
-openFPGALoader compares the full 32-bit value against the part catalog
-(`src/utils/part.hpp`), which also stores each device's **IR length**
-(instruction register length) — for example 6 bits for 7-series and
-Spartan-6, 8 bits for ECP5/iCE40/MachXO, up to 14 bits for some Virtex-4.
-
-> **Note**
-> The 4 version bits (31:28) vary between silicon revisions of the same
-> part. The tool masks them when classifying a device, which is why logs may
-> show an IDCODE whose top nibble differs from the database value.
+The full 32 bits are matched against `src/utils/part.hpp`, which also
+stores each part's **IR length** (6 bits for 7-series/Spartan-6, 8 for
+ECP5/iCE40/MachXO, up to 14 for some Virtex-4). The 4 version bits vary
+between silicon revisions and are masked when classifying.
 
 ## Chain detection
 
-A JTAG chain is a series of devices where one device's TDO feeds the next
-device's TDI:
+A chain is devices in series — one TDO feeds the next TDI:
 
 ```text
 TDO ┌──────────────┐  ┌──────────────┐  ┌──────────────┐
@@ -71,100 +73,74 @@ TDO ┌──────────────┐  ┌───────�
     └──────────────┘  └──────────────┘  └──────────────┘
 ```
 
-Detection works as follows:
+1. TAP reset (TMS high ×5).
+2. Shift the IDCODE instruction into each IR (lengths known from catalog),
+   then shift DR bits out and read TDO.
+3. Continue until a whole word of `1`s — the **terminator** — ends the
+   chain.
+4. Split the stream into 32-bit IDCODEs; look each up in the catalog.
+   Unknown words become `misc` devices or are absorbed by
+   `--misc-device <idcode,irlen,name>`.
 
-1. The TAP is reset (TMS high for five clocks).
-2. The engine shifts out IDCODEs — first shifting the IDCODE instruction
-   into each device's IR (when the IR length is known), then shifting DR
-   bits out and reading TDO.
-3. Shifting continues until a whole word of `1`s appears: that is the
-   **terminator**, and it means the chain ends there.
-4. The collected stream is split into individual 32-bit IDCODEs.
-5. Each IDCODE is looked up in the part catalog; unknown words are reported
-   as `misc` devices, or skipped when the user supplied `--misc-device`
-   descriptors (`<idcode,irlen,name>`).
-
-The result is a *logical* chain: an ordered list of devices with their
-IDCODEs and IR lengths. The on-screen `found N devices` list is this
-logical chain.
-
-### The logical chain is not always the electrical chain
-
-Bridge CPLDs, passive devices, and trailing scan artifacts can contribute
-bits without being programming targets. The tool handles this with
-`--index-chain` (select the Nth device, zero-based) and, where needed,
-`--misc-device` to absorb a known non-FPGA word so the index of the real
-target stays stable.
+The result is a *logical* chain — an ordered device list with IDCODEs and
+IR lengths. `--index-chain N` selects the Nth (zero-based) as target;
+bridge CPLDs and passive devices can shift the numbering, which is why
+`--detect -v` exists.
 
 ## BYPASS: keeping the rest of the chain quiet
 
-While you program device *k* in the middle of a chain, bits still have to
-pass *through* devices *0..k-1* and *k+1..N*. Those devices must be put into
-**BYPASS** mode, in which each shifted TDI bit passes straight through TDO
-(1 input bit = 1 output bit). The `Jtag` engine automatically inserts the
-correct number of BYPASS bits **before** (leading devices) and **after**
-(trailing devices) the selected target on every DR scan.
+While programming device *k*, bits still pass *through* every other device.
+Each non-target must sit in **BYPASS** (1 input bit = 1 output bit). The
+engine automatically pads the correct number of BYPASS bits **before** and
+**after** the selected target on every DR scan.
 
-This is why a one-bit mistake in chain alignment can look like a vendor bug,
-a flash timeout, or a bad read edge: the data reaches the wrong shift
-register, or arrives shifted by a bit. The relevant state — device order, IR
-lengths, leading/trailing padding, selected index — all lives in `Jtag`, and
-is exactly what the [SOJ review](../debug/soj-review.md) audited.
+A one-bit mistake in this padding looks exactly like a vendor bug, a flash
+timeout, or a bad read edge — the data reaches the wrong shift register or
+arrives shifted. Chain order, IR lengths, padding, and selected index all
+live in `Jtag`.
 
-## Instruction and data registers
+## IR and DR in one line each
 
-- **Shift-IR** loads the instruction register, selecting which data
-  register the next **Shift-DR** touches. Vendor drivers speak in
-  *instruction names* (`IDCODE`, `USER1`, `ISC_ENABLE`, `JPROGRAM`,
-  `JSTART`, ...); the vendor IR map (per family, e.g. 7-series vs Spartan-6
-  vs Virtex UltraScale+) translates names to bit patterns. Families with
-  IRs longer than 8 bits (some Virtex) use multi-byte LSB-first patterns.
-- **Shift-DR** moves the actual data — IDCODE words, SRAM configuration
-  bits, or (for SPI-over-JTAG) bit-reversed SPI command/address/data bytes.
+- **Shift-IR** loads the instruction register; vendor drivers speak
+  instruction *names* (`IDCODE`, `USER1`, `ISC_ENABLE`, `JPROGRAM`,
+  `JSTART`) mapped to bit patterns per family (multi-byte LSB-first when
+  IR > 8 bits).
+- **Shift-DR** moves the payload — IDCODEs, SRAM config bits, or
+  bit-reversed SPI bytes for SOJ bridges.
 
-## The cable adapters
+## Cable adapters
 
-The `JtagInterface` contract (`src/protocols/jtagInterface.hpp`) is the
-stability boundary between the JTAG engine and the physical world. An
-adapter turns "shift these bits" into real hardware traffic:
+`JtagInterface` (`src/protocols/jtagInterface.hpp`) is the stability
+boundary — adapters turn "shift these bits" into hardware traffic:
 
 | Adapter | Technology | Notes |
 |---|---|---|
-| FTDI MPSSE (`ftdiJtagMPSSE`) | FT2232/FT4232/HS2/HS3 bit-bang engine | Digilent, bus blaster, most FTDI boards |
-| FTDI bitbang (`ftdiJtagBitbang`) | FT231X/FT232R GPIO bit-banging | `--pins TDI:TDO:TCK:TMS` required |
-| Xilinx Platform Cable USB (`xilinxPlatformCableUSB` + `fx2_ll`) | Cypress FX2 microcontroller + CPLD | volatile FX2 firmware upload, accelerated bulk transfers, control-transfer fallback — see [XPCU field notes](../debug/xpcu/technical-reproduction.md) |
-| CMSIS-DAP (`cmsisDAP`) | DAPLink protocol | LPC-Link2, Sipeed SLogic, i5/i9 boards |
-| J-Link (`jlink`) | SEGGER protocol | BASE/PRO probes |
-| USB-Blaster I/II/III (`usbBlaster`) | Altera cables | FX2 or FT245 based |
-| DFU (`dfu`) | USB DFU | non-JTAG path, see [alternate paths](alternate-paths.md) |
-| Bitbang GPIO (`libgpiod`, `jetsonNanoJtagBitbang`) | host GPIO | Linux only |
-| Remote bitbang (`remoteBitbang_client`) | OpenOCD remote_bitbang over TCP | |
-| XVC client (`xvc_client`) | Xilinx Virtual Cable over TCP/IP | see [alternate paths](alternate-paths.md) |
-| SVF (`svf_jtag`) | SVF script playback | |
-| CH347 / CH552 / Anlogic / ESP32-S3 / GWU2X | vendor USB-JTAG bridges | |
+| FTDI MPSSE | FT2232/4232/HS2/HS3 engine | Digilent, bus blaster, most FTDI boards |
+| FTDI bitbang | FT231X/FT232R GPIO | needs `--pins TDI:TDO:TCK:TMS` |
+| Xilinx Platform Cable USB | Cypress FX2 + CPLD | firmware upload, bulk transfers, control fallback — [field notes](../debug/xpcu/technical-reproduction.md) |
+| CMSIS-DAP | DAPLink protocol | LPC-Link2, Sipeed, i5/i9 |
+| J-Link | SEGGER protocol | BASE/PRO |
+| USB-Blaster I/II/III | Altera cables | FX2 or FT245 |
+| DFU | USB DFU | non-JTAG — see [other paths](alternate-paths.md) |
+| GPIO bitbang | libgpiod, Jetson | Linux only |
+| Remote bitbang | OpenOCD `remote_bitbang` TCP | |
+| XVC client | Xilinx Virtual Cable TCP | see [other paths](alternate-paths.md) |
+| SVF | SVF script playback | |
+| CH347/CH552/Anlogic/ESP32-S3/GWU2X | vendor USB-JTAG | |
 
-Adapters differ in **buffering** (how many bits are batched per USB
-transaction), **clocking** (requested vs real frequency — the log prints
-both), and **edge sampling** (`--invert-read-edge` switches TDO sampling to
-the falling edge for unstable links). Changing batching changes both
-performance and electrical timing, so adapter behavior is part of the
-hardware surface.
+Adapters differ in **buffering** (bits per USB transaction), **clocking**
+(requested vs real — the log prints both), and **edge sampling**
+(`--invert-read-edge`). Batching changes both speed and electrical timing.
 
 ## Frequency and stability
 
-`--freq` requests a JTAG clock in Hz. Every adapter reports the *real*
-achieved frequency in the log; several cables (and the XPCU control
-fallback in particular) run far slower than the requested value. If IDCODEs
-come out unstable or zero:
-
-1. lower the frequency (`--freq 100000` is a good probe speed),
-2. try `--invert-read-edge`,
-3. check wiring, ground reference, and competing drivers on the chain,
-4. on Windows XPCU, see the [XPCU field notes](../debug/xpcu/windows-setup.md).
+`--freq` requests a clock in Hz; the log reports the *achieved* one —
+several cables run far slower than requested. If IDCODEs come out unstable
+or zero: lower `--freq` (100 kHz is a good probe), try
+`--invert-read-edge`, check wiring/ground/voltage, and on Windows XPCU see
+the [XPCU field notes](../debug/xpcu/windows-setup.md).
 
 ## Reading a detection log
-
-A healthy detection prints, in order:
 
 ```text
 Jtag frequency : requested 6.00MHz    -> real 6.00MHz
@@ -177,13 +153,14 @@ index 0:
     irlength 6
 ```
 
-Anything before `found N devices` belongs to the cable adapter; anything
-after belongs to the JTAG engine and the part catalog. Use that split to
-decide whether a failure is a *transport* problem or a *chain* problem.
+Everything before `found N devices` belongs to the cable adapter; after,
+to the JTAG engine and part catalog. Use that split to decide *transport*
+vs *chain* problems.
 
 ## Further reading
 
-- [Flash programming](flash-programming.md) — what happens after the chain is detected.
-- [SPI-over-JTAG bridges](spi-over-jtag.md) — how SRAM programming doubles as flash access.
-- [Visual guide — chain diagrams](../development/architecture/visual-guide.md) — discovery and BYPASS alignment, diagram-first.
-- [Runtime flows — failure boundaries](../development/architecture/runtime-flows.md) — which class to inspect per symptom.
+- [Flash programming](flash-programming.md) — what happens after detection
+- [SPI-over-JTAG bridges](spi-over-jtag.md) — SRAM programming doubling as
+  flash access
+- [Visual guide](../development/architecture/visual-guide.md) — chain and
+  BYPASS diagrams (Internals)

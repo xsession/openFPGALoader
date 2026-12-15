@@ -1,81 +1,53 @@
 # XCF Platform Flash PROMs
 
-openFPGALoader can program Xilinx XCF Platform Flash PROMs directly through
-their own JTAG interface. An FPGA is not required in the chain.
+Xilinx XCF PROMs are programmed **directly over their own JTAG** — no FPGA
+in the chain required. Uses the native 16-bit IEEE 1532 instruction set,
+24-bit array addressing, and 32-byte frames; BTC, CCB, SUCR and DONE
+registers are written and verified.
 
-Supported devices:
-
-- XCF01S, XCF02S and XCF04S
-- XCF08P, XCF16P and XCF32P
-
-The XCF-P implementation uses the native 16-bit IEEE 1532 instruction set,
-24-bit array addressing and 32-byte programming frames. It also writes and
-verifies the BTC, CCB, SUCR and DONE configuration registers.
+Supported: XCF01S/02S/04S, XCF08P/16P/32P.
 
 ## Wiring
 
-Connect the programmer directly to the PROM JTAG pins:
+PROM JTAG pins: **TCK, TMS, TDI, TDO, GND**, plus the cable
+reference-voltage pin when provided. Power the PROM from the board —
+never back-power through the cable; match the JTAG bank voltage.
 
-- TCK
-- TMS
-- TDI
-- TDO
-- GND
-- the cable reference-voltage pin, when the cable provides one
-
-Power the PROM from the target board and make sure the JTAG cable I/O voltage
-matches the PROM's JTAG bank voltage. The PROM must not be back-powered through
-the cable.
-
-## Detect the chain
+## Detect
 
 ```sh
 openFPGALoader -c xilinxPlatformCableUsb_alt --detect
-```
-
-For a Digilent cable:
-
-```sh
 openFPGALoader -c digilent_hs3 --detect
 ```
 
-An XCF32P is identified by IDCODE `0x05059093` with a 16-bit instruction
-register. The four-bit silicon revision field is ignored.
+XCF32P shows IDCODE `0x05059093` with a 16-bit IR (4 version bits are
+ignored).
 
-## Program an MCS file
-
-When the PROM is the only device in the chain:
+## Program an `.mcs`
 
 ```sh
+# PROM alone in the chain
 openFPGALoader -c xilinxPlatformCableUsb_alt -f --verify image.mcs
+
+# PROM at index N of a mixed chain
+openFPGALoader -c xilinxPlatformCableUsb_alt --index-chain 1 -f --verify image.mcs
 ```
 
-When other devices are present, select the PROM's zero-based JTAG index:
+The image must fit the PROM (XCF32P = 4 MiB); the last 32-byte frame is
+padded with `0xff`. Revision 0 and standard slave-serial config mode are
+used — intended for an FPGA configured as master serial.
+
+## Dump
 
 ```sh
-openFPGALoader -c xilinxPlatformCableUsb_alt --index-chain 1 \
-  -f --verify image.mcs
+openFPGALoader -c xilinxPlatformCableUsb_alt --index-chain 0 --dump-flash xcf32p.bin
 ```
 
-The MCS image must fit the selected PROM. XCF32P capacity is 4 MiB. Unused
-bytes in the final 32-byte frame are programmed as `0xff`. The implementation
-uses revision 0 and the standard slave-serial PROM configuration mode, intended
-for an FPGA configured as master serial.
-
-## Read the complete PROM
-
-```sh
-openFPGALoader -c xilinxPlatformCableUsb_alt --index-chain 0 \
-  --dump-flash xcf32p-dump.bin
-```
-
-The dump operation reads the complete physical capacity: 1 MiB for XCF08P,
-2 MiB for XCF16P and 4 MiB for XCF32P.
+Reads full physical capacity: 1 MiB (XCF08P), 2 MiB (XCF16P), 4 MiB
+(XCF32P).
 
 ## Notes
 
-- XCF-P devices must not enter Pause-IR or Pause-DR during ISC operations.
-- Full-chip erase can take more than one minute.
-- The erase sequence unlocks every physical array in the selected PROM.
-- Multiple stored revisions and custom CCB configuration modes are not yet
-  exposed as command-line options.
+- XCF-P devices must not enter Pause-IR/Pause-DR during ISC operations.
+- Full-chip erase can exceed one minute; every array is unlocked.
+- Multiple stored revisions and custom CCB modes are not yet exposed.

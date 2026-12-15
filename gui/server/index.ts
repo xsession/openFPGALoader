@@ -62,6 +62,11 @@ function loadConfig(): ServerConfig {
 function saveConfig(config: ServerConfig) { writeFileSync(configPath, JSON.stringify(config, null, 2)); }
 function isWindows() { return process.platform === 'win32'; }
 function executableName() { return isWindows() ? 'openFPGALoader.exe' : 'openFPGALoader'; }
+function cliEnv(executable: string): NodeJS.ProcessEnv {
+  if (process.env.OPENFPGALOADER_DATA_DIR) return process.env;
+  const dataDir = path.join(path.dirname(path.resolve(executable)), 'share', 'openFPGALoader');
+  return existsSync(dataDir) ? { ...process.env, OPENFPGALOADER_DATA_DIR: dataDir } : process.env;
+}
 function nestedBuildExecutables(directory: string): string[] {
   if (!existsSync(directory)) return [];
   return readdirSync(directory, { withFileTypes: true })
@@ -125,7 +130,7 @@ async function runQuick(args: string[]): Promise<QuickResult> {
   const executable = await resolveExecutable();
   if (!executable) return { code: null, output: '', stdout: '', stderr: '', error: 'openFPGALoader executable was not found. Configure its path first.' };
   return new Promise((resolve) => {
-    execFile(executable, args, { timeout: 20000, windowsHide: true, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => {
+    execFile(executable, args, { timeout: 20000, windowsHide: true, maxBuffer: 16 * 1024 * 1024, env: cliEnv(executable) }, (error, stdout, stderr) => {
       const err = error && !stdout && !stderr ? error.message : undefined;
       resolve({
         code: typeof error?.code === 'number' ? error.code : error ? 1 : 0,
@@ -383,7 +388,7 @@ app.post('/api/jobs', async (req, res) => {
   jobs.set(job.id, job);
   pushEvent(job, 'meta', quoteCommand(executable, args));
 
-  const child = spawn(executable, args, { cwd: repoRoot, windowsHide: true, shell: false, env: process.env });
+  const child = spawn(executable, args, { cwd: repoRoot, windowsHide: true, shell: false, env: cliEnv(executable) });
   job.process = child;
   job.startedAt = new Date().toISOString();
   setStatus(job, 'running');

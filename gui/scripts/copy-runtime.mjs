@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, readdirSync, chmodSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, rmSync, chmodSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -133,5 +133,14 @@ if (isWindows) {
   for (const entry of readdirSync(sourceDir)) {
     if (entry.toLowerCase().endsWith('.dll')) copyFileSync(path.join(sourceDir, entry), path.join(runtimeDir, entry));
   }
+}
+
+const shareSource = path.join(path.dirname(source), '..', 'share', 'openFPGALoader');
+if (existsSync(shareSource)) {
+  const shareDest = path.join(runtimeDir, 'share', 'openFPGALoader');
+  rmSync(shareDest, { recursive: true, force: true });
+  mkdirSync(path.dirname(shareDest), { recursive: true });
+  cpSync(shareSource, shareDest, { recursive: true });
+  console.log(`Bundled runtime data: ${shareSource} -> ${shareDest}`);
 }
 console.log(`Bundled runtime executable: ${source} -> ${destination}`);

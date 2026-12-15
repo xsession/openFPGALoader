@@ -124,7 +124,7 @@ $env:OPENFPGALOADER_BUILD_PRESET="windows-release-static-full"
 npm run sync:runtime
 ```
 
-Set `OPENFPGALOADER_BUILD=0` to disable the automatic build fallback. On Windows, `sync:runtime` also copies DLLs located beside the selected executable; the preferred static Windows build normally has no bundled runtime DLL dependencies. If no executable can be found or built, packaging still succeeds and the application remains externally configurable through **Settings**. Runtime binaries are ignored by git; only `runtime/README.txt` is tracked.
+Set `OPENFPGALOADER_BUILD=0` to disable the automatic build fallback. On Windows, `sync:runtime` also copies DLLs located beside the selected executable; the preferred static Windows build normally has no bundled runtime DLL dependencies. If no executable can be found or built, packaging still succeeds and the application remains externally configurable through **Settings**. When the selected executable ships a `share/openFPGALoader` data directory (board bitstreams, spiOverJtag bridges, firmware, drivers), `sync:runtime` also copies it into `runtime/share/openFPGALoader`, and the backend exports `OPENFPGALOADER_DATA_DIR` for bundled runtimes so packaged builds stay self-contained. Runtime binaries are ignored by git; only `runtime/README.txt` is tracked.
 
 ### Desktop architecture
 
