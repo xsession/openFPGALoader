@@ -49,6 +49,25 @@ function programmerKey(programmer: ScannedProgrammer): string {
   return `${programmer.bus}:${programmer.device}:${programmer.vidPid}`;
 }
 
+/** The cable profile a probe most likely is: one named after its maker, else the plain FTDI one. */
+function likelyCable(programmer: ScannedProgrammer): string {
+  const cables = programmer.matchingCables;
+  if (cables.length === 1) return cables[0];
+  const words = `${programmer.manufacturer} ${programmer.product}`.toLowerCase().split(/[^a-z0-9]+/).filter(word => word.length > 2);
+  return cables.find(cable => words.includes(cable.toLowerCase())) ?? cables.find(cable => words.some(word => cable.toLowerCase().startsWith(word)))
+    ?? (cables.includes('ft2232') && /2232|ftdi|debugger/i.test(`${programmer.probeType} ${programmer.product}`) ? 'ft2232' : '');
+}
+
+// Board-name stems of a probe's maker, for one-click board choices.
+const makerBoards: Array<[RegExp, RegExp]> = [
+  [/digilent/i, /^(basys|arty|nexys|cmod|zybo|zedboard|genesys|cora|eclypse|usb2sd)/i],
+  [/sipeed/i, /^(tang|sipeed)/i],
+  [/lattice/i, /^(ice|ecp5|machxo|crosslink|certus)/i],
+  [/gowin/i, /^(tec0117|runber|gowin)/i],
+  [/efinix/i, /^(trion|titanium|xyloni)/i],
+  [/altera|intel|terasic/i, /^(de0|de10|de1|c5g|max10|cyc1000)/i],
+];
+
 function busdevSelector(programmer: ScannedProgrammer): string {
   return `${Number(programmer.bus)}:${Number(programmer.device)}`;
 }
@@ -89,11 +108,56 @@ function Field({ label, hint, children, wide }: { label: string; hint?: string; 
   </label>;
 }
 
-function TextField(props: { label: string; value: string; onChange: (value: string) => void; placeholder?: string; hint?: string; wide?: boolean; type?: string }) {
+type FileInfo = { exists: boolean; directory?: boolean; size?: number; modified?: string; path?: string };
+
+function describeSize(bytes: number): string {
+  return bytes >= 1 << 20 ? `${(bytes / (1 << 20)).toFixed(1)} MiB` : bytes >= 1024 ? `${(bytes / 1024).toFixed(0)} KiB` : `${bytes} bytes`;
+}
+
+const recentKey = 'ofl-recent-files';
+function recentFiles(): string[] {
+  try { const list = JSON.parse(window.localStorage.getItem(recentKey) ?? '[]'); return Array.isArray(list) ? list.filter(item => typeof item === 'string') : []; } catch { return []; }
+}
+
+const runLabels: Record<ProgramMode, string> = { 'write-sram': 'Load into SRAM', 'write-flash': 'Write to flash', 'dump-flash': 'Read flash to file', auto: 'Run' };
+
+function TextField(props: { label: string; value: string; onChange: (value: string) => void; placeholder?: string; hint?: string; wide?: boolean; type?: string; list?: string }) {
   return <Field label={props.label} hint={props.hint} wide={props.wide}>
-    <input value={props.value} type={props.type ?? 'text'} placeholder={props.placeholder} spellCheck={false}
+    <input value={props.value} type={props.type ?? 'text'} placeholder={props.placeholder} spellCheck={false} list={props.list}
       onChange={event => props.onChange(event.target.value)} />
   </Field>;
+}
+
+const formKey = 'ofl-operation-form';
+const tabIds: Tab[] = ['program', 'hardware', 'flash', 'diagnostics', 'xvc', 'catalogs', 'settings'];
+const query = new URLSearchParams(window.location.search);
+// Inside another application's frame the brand block is dropped: the host already says what this is.
+const embedded = query.get('embed') === '1' || window.self !== window.top;
+
+/** The last form of this browser, with what a link names on top: `?part=`, `?board=`, `?cable=`, `?mode=`. */
+function initialForm(): OperationForm {
+  let form = defaultOperationForm;
+  try {
+    const stored = JSON.parse(window.localStorage.getItem(formKey) ?? 'null') as Partial<OperationForm> | null;
+    if (stored && typeof stored === 'object') form = { ...defaultOperationForm, ...stored };
+  } catch { /* a damaged entry is ignored */ }
+  const named: Partial<OperationForm> = {};
+  if (query.get('part')) named.fpgaPart = query.get('part') as string;
+  if (query.get('board')) named.board = query.get('board') as string;
+  if (query.get('cable')) named.cable = query.get('cable') as string;
+  const mode = query.get('mode');
+  if (mode === 'write-sram' || mode === 'write-flash' || mode === 'dump-flash' || mode === 'auto') named.programMode = mode;
+  return { ...form, ...named };
+}
+
+function initialTab(): Tab {
+  const wanted = query.get('tab') as Tab | null;
+  return wanted && tabIds.includes(wanted) ? wanted : 'program';
+}
+
+/** First column of a `--list-…` table, header line left out. */
+function catalogNames(output: string): string[] {
+  return output.split(/\r?\n/).slice(1).map(line => line.trim().split(/\s+/)[0]).filter(name => name && !name.startsWith('-'));
 }
 
 function SelectField(props: { label: string; value: string; onChange: (value: string) => void; options: Array<[string, string]>; hint?: string }) {
@@ -127,8 +191,9 @@ function StatusPill({ status }: { status: JobStatus }) {
 }
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<Tab>('program');
-  const [form, setForm] = useState<OperationForm>(defaultOperationForm);
+  const [activeTab, setActiveTab] = useState<Tab>(initialTab);
+  const [form, setForm] = useState<OperationForm>(initialForm);
+  const [catalogFilter, setCatalogFilter] = useState('');
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [healthError, setHealthError] = useState('');
   const [executableInput, setExecutableInput] = useState('');
@@ -149,6 +214,10 @@ export default function App() {
   const [notice, setNotice] = useState('');
   const [consoleOpen, setConsoleOpen] = useState(() => window.localStorage.getItem('ofl-console-open') !== '0');
   const consoleRef = useRef<HTMLPreElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const [fileInfo, setFileInfo] = useState<FileInfo | null>(null);
+  const [recent, setRecent] = useState<string[]>(recentFiles);
+  const [now, setNow] = useState(Date.now());
 
   const patch = (changes: Partial<OperationForm>) => setForm(current => ({ ...current, ...changes }));
   function appendCommandLog(label: string, command: string) {
@@ -193,7 +262,81 @@ export default function App() {
 
   useEffect(() => { consoleRef.current?.scrollTo({ top: consoleRef.current.scrollHeight }); }, [events]);
   useEffect(() => { window.localStorage.setItem('ofl-console-open', consoleOpen ? '1' : '0'); }, [consoleOpen]);
+  useEffect(() => { window.localStorage.setItem(formKey, JSON.stringify(form)); }, [form]);
+  // Board and cable names for the suggestions of the Target fields, asked once the engine is there.
+  useEffect(() => {
+    if (!health?.available) return;
+    for (const kind of ['boards', 'cables'] as CatalogKind[]) {
+      api<{ output: string }>(`/api/catalog/${kind}`)
+        .then(result => setCatalogs(current => current[kind]?.output ? current : { ...current, [kind]: { output: result.output, loading: false } }))
+        .catch(() => undefined);
+    }
+  }, [health?.available]);
+  const boardNames = useMemo(() => catalogNames(catalogs.boards?.output ?? ''), [catalogs.boards?.output]);
+  const cableNames = useMemo(() => catalogNames(catalogs.cables?.output ?? ''), [catalogs.cables?.output]);
+  const shownCatalog = useMemo(() => {
+    const output = catalogs[catalogKind]?.output ?? '';
+    const words = catalogFilter.toLowerCase().split(/\s+/).filter(Boolean);
+    if (words.length === 0) return output;
+    const lines = output.split(/\r?\n/);
+    const kept = lines.slice(1).filter(line => words.every(word => line.toLowerCase().includes(word)));
+    return [lines[0], ...kept].join('\n') + `\n\n${kept.length} of ${Math.max(lines.filter(Boolean).length - 1, 0)} lines match`;
+  }, [catalogFilter, catalogKind, catalogs]);
   useEffect(() => { window.localStorage.setItem('ofl-jobs-panel-width', String(jobsPanelWidth)); }, [jobsPanelWidth]);
+  // A page starts at its top, not where the last one was left.
+  useEffect(() => { contentRef.current?.scrollTo({ top: 0 }); }, [activeTab]);
+  // Whether the bitstream exists, asked a moment after typing stops.
+  useEffect(() => {
+    const wanted = form.bitstream.trim();
+    if (!wanted) { setFileInfo(null); return; }
+    const timer = window.setTimeout(() => {
+      api<FileInfo>(`/api/file?path=${encodeURIComponent(wanted)}`).then(setFileInfo).catch(() => setFileInfo(null));
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [form.bitstream]);
+  useEffect(() => { if (!runningJob) return; const timer = window.setInterval(() => setNow(Date.now()), 500); return () => window.clearInterval(timer); }, [runningJob?.id]);
+
+  // What Run would do, and what stops it.
+  const diagnosticsOn = [form.detect && 'detect FPGA', form.scanUsb && 'scan USB', form.readDna && 'read DNA', form.readXadc && 'read XADC',
+    form.readRegister.trim() && 'read status register', form.xvc && 'XVC server'].filter(Boolean) as string[];
+  const blockers: string[] = [];
+  const warnings: string[] = [];
+  if (!health?.available) blockers.push('openFPGALoader was not found: set it in Settings.');
+  if (diagnosticsOn.length === 0) {
+    if (form.programMode === 'dump-flash') {
+      if (!form.bitstream.trim()) blockers.push('Name the file the flash is read into.');
+      else if (fileInfo?.exists) warnings.push('The output file exists and will be overwritten.');
+    } else if (!form.bitstream.trim()) {
+      if (form.programMode !== 'auto') blockers.push('Choose a bitstream.');
+    } else if (fileInfo && !fileInfo.exists) blockers.push(fileInfo.directory ? `${fileInfo.path} is a folder, not a file.` : `There is no file at ${fileInfo.path}.`);
+  } else warnings.push(`Diagnostics are switched on (${diagnosticsOn.join(', ')}): Run does those, not the ${runLabels[form.programMode].toLowerCase()}.`);
+  if (form.board && boardNames.length > 0 && !boardNames.includes(form.board)) blockers.push(`"${form.board}" is not a board this openFPGALoader knows.`);
+  if (form.cable && cableNames.length > 0 && !cableNames.includes(form.cable)) blockers.push(`"${form.cable}" is not a cable this openFPGALoader knows.`);
+  if (!form.board && !form.cable && diagnosticsOn.length === 0) warnings.push('No board or cable chosen: openFPGALoader uses its default cable. Step 1 can find what is connected.');
+  const persistent = (diagnosticsOn.length === 0 && form.programMode === 'write-flash') || form.bulkErase || form.unprotectFlash || Boolean(form.protectFlash.trim());
+  const runLabel = diagnosticsOn.length ? 'Run diagnostics' : runLabels[form.programMode];
+
+  function runFromForm() {
+    if (blockers.length) { setNotice(blockers[0]); return; }
+    if (persistent && !window.confirm(`This writes the board's non-volatile memory; it stays after power-off.\n\n${commandPreview}\n\nContinue?`)) return;
+    if (form.bitstream.trim() && form.programMode !== 'dump-flash') {
+      const next = [form.bitstream.trim(), ...recent.filter(item => item !== form.bitstream.trim())].slice(0, 8);
+      setRecent(next);
+      window.localStorage.setItem(recentKey, JSON.stringify(next));
+    }
+    setConsoleOpen(true);
+    startJob();
+  }
+  useEffect(() => {
+    const key = (event: KeyboardEvent) => { if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') { event.preventDefault(); runFromForm(); } };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  });
+
+  // The outcome of the job in view, in one line.
+  const lastLine = [...events].reverse().map(event => event.type === 'stdout' || event.type === 'stderr' || event.type === 'error'
+    ? event.data.replace(/\r/g, '\n').split('\n').map(line => line.trim()).filter(Boolean).pop() ?? '' : '').find(Boolean) ?? '';
+  const seconds = (job: JobSummary) => ((job.endedAt ? Date.parse(job.endedAt) : now) - Date.parse(job.startedAt ?? job.createdAt)) / 1000;
   useEffect(() => { window.localStorage.setItem('ofl-command-log-width', String(commandLogWidth)); }, [commandLogWidth]);
 
   async function startJob(overrides: Partial<OperationForm> = {}) {
@@ -266,11 +409,13 @@ export default function App() {
     }
   }
 
-  function FileInput({ value, target, label, hint }: { value: string; target: Parameters<typeof uploadFile>[1]; label: string; hint?: string }) {
-    return <div className="field wide">
+  // Called as a function, not as <FileInput />: a component made inside App would be a new type
+  // on every render, and React would rebuild the input (and drop the focus) on every keystroke.
+  function FileInput({ value, target, label, hint, list, bad }: { value: string; target: Parameters<typeof uploadFile>[1]; label: string; hint?: string; list?: string; bad?: boolean }) {
+    return <div key={target} className={bad ? 'field wide bad' : 'field wide'}>
       <span>{label}</span>
       <div className="file-row">
-        <input aria-label={label} value={value} spellCheck={false} placeholder="Local path, browse, or upload a file" onChange={event => patch({ [target]: event.target.value } as Partial<OperationForm>)} />
+        <input aria-label={label} value={value} spellCheck={false} list={list} placeholder="Path to a file: type it, Browse, or Upload" onChange={event => patch({ [target]: event.target.value } as Partial<OperationForm>)} />
         <button type="button" className="button ghost file-button" disabled={browsingTarget === target} onClick={() => browseFile(target)}>{browsingTarget === target ? 'Browsing…' : 'Browse'}</button>
         <label className="button ghost file-button">Upload<input type="file" onChange={event => { const file = event.target.files?.[0]; if (file) uploadFile(file, target).catch(error => setNotice(String(error))); event.currentTarget.value = ''; }} /></label>
       </div>
@@ -289,8 +434,8 @@ export default function App() {
       const defaults: Record<string, string> = {};
       for (const programmer of result.programmers) {
         const key = programmerKey(programmer);
-        if (programmer.matchingCables.length === 1) defaults[key] = programmer.matchingCables[0];
-        else if (programmer.matchingCables.includes(form.cable)) defaults[key] = form.cable;
+        const guess = programmer.matchingCables.includes(form.cable) ? form.cable : likelyCable(programmer);
+        if (guess) defaults[key] = guess;
       }
       setProgrammerCableChoices(current => ({ ...defaults, ...current }));
       setNotice(result.programmers.length === 0 ? 'No USB programmers were detected.' : `Detected ${result.programmers.length} USB programmer device${result.programmers.length === 1 ? '' : 's'}.`);
@@ -299,6 +444,12 @@ export default function App() {
     } finally {
       setProgrammerScanning(false);
     }
+  }
+
+  function boardChoices(programmer: ScannedProgrammer): string[] {
+    const maker = `${programmer.manufacturer} ${programmer.product}`;
+    const stems = makerBoards.filter(([who]) => who.test(maker)).map(([, stem]) => stem);
+    return boardNames.filter(name => stems.some(stem => stem.test(name))).slice(0, 12);
   }
 
   function cableChoiceFor(programmer: ScannedProgrammer): string {
@@ -317,7 +468,7 @@ export default function App() {
       usbSerialNum: useSerial ? programmer.serial : '',
       busdevNum: useSerial ? '' : busdevSelector(programmer)
     });
-    setNotice(`Selected ${cable} for ${programmer.product || programmer.vidPid}.`);
+    setNotice(`Using ${programmer.manufacturer ? `${programmer.manufacturer} ` : ''}${programmer.product || programmer.vidPid} as ${cable}.`);
   }
 
   async function detectFpgaChain(programmer: ScannedProgrammer) {
@@ -366,10 +517,10 @@ export default function App() {
   }));
 
   const modeCards: Array<{ id: ProgramMode; title: string; text: string }> = [
-    { id: 'write-sram', title: 'SRAM', text: 'Volatile configuration; fastest iteration' },
-    { id: 'write-flash', title: 'Flash', text: 'Persistent bitstream programming' },
-    { id: 'dump-flash', title: 'Read flash', text: 'Dump memory to the selected output file' },
-    { id: 'auto', title: 'Automatic', text: 'Let openFPGALoader infer the operation' }
+    { id: 'write-sram', title: 'Load into SRAM', text: 'Runs at once; gone after power-off' },
+    { id: 'write-flash', title: 'Write to flash', text: 'Stays after power-off; slower' },
+    { id: 'dump-flash', title: 'Read flash', text: 'Save the flash contents to a file' },
+    { id: 'auto', title: 'Automatic', text: 'openFPGALoader picks from the file' }
   ];
 
   function renderDetectedFpga(programmer: ScannedProgrammer) {
@@ -389,7 +540,8 @@ export default function App() {
     const key = programmerKey(programmer);
     const cableChoice = cableChoiceFor(programmer);
     const detection = fpgaDetections[key];
-    const selected = cableChoice !== '' && form.cable === cableChoice && (usableSerial(programmer.serial) ? form.usbSerialNum === programmer.serial : form.busdevNum === busdevSelector(programmer));
+    const onThis = usableSerial(programmer.serial) ? form.usbSerialNum === programmer.serial : form.busdevNum === busdevSelector(programmer);
+    const selected = onThis && ((cableChoice !== '' && form.cable === cableChoice) || (form.board !== '' && !form.cable));
     return <article key={key} className={selected ? 'programmer-card selected' : 'programmer-card'}>
       <div className="programmer-heading">
         <div>
@@ -404,6 +556,13 @@ export default function App() {
         <span>Serial <b>{usableSerial(programmer.serial) ? programmer.serial : 'not exposed'}</b></span>
       </div>
       {programmer.openError && <div className="programmer-error">Open failed: {programmer.openError}</div>}
+      {programmer.matchingCables.length === 0 ? <div className="empty-inline">openFPGALoader has no cable profile for {programmer.vidPid}; this probe is for other tools (OpenOCD, vendor software).</div> : <>
+      {boardChoices(programmer).length > 0 && <div className="board-choices"><span>Board on this probe?</span>
+        {boardChoices(programmer).map(board => <button key={board} className={form.board === board ? 'chip active' : 'chip'} onClick={() => {
+          const useSerial = usableSerial(programmer.serial);
+          patch({ board, cable: '', usbSerialNum: useSerial ? programmer.serial : '', busdevNum: useSerial ? '' : busdevSelector(programmer) });
+          setNotice(`Using board ${board} on ${programmer.manufacturer || programmer.vidPid} ${useSerial ? programmer.serial : busdevSelector(programmer)}.`);
+        }}>{board}</button>)}</div>}
       <label className="cable-picker"><span>Cable profile</span>
         <select value={cableChoice} onChange={event => setProgrammerCableChoices(current => ({ ...current, [key]: event.target.value }))}>
           <option value="">Choose cable profile…</option>
@@ -411,17 +570,21 @@ export default function App() {
         </select>
       </label>
       <div className="button-row">
-        <button className="button primary compact" disabled={!cableChoice} onClick={() => selectProgrammer(programmer)}>Use this programmer</button>
+        <button className="button primary compact" disabled={!cableChoice || selected} onClick={() => selectProgrammer(programmer)}>{selected ? 'In use' : 'Use this programmer'}</button>
         <button className="button ghost compact" disabled={!cableChoice || detectingProgrammers[key] || !health?.available} onClick={() => detectFpgaChain(programmer)}>{detectingProgrammers[key] ? 'Detecting…' : 'Detect FPGAs'}</button>
       </div>
       {detection && detection.code === 0 && renderDetectedFpga(programmer)}
       {detection && detection.code !== 0 && <div className="programmer-error">Detection failed with exit code {detection.code}. Details are in the command output.</div>}
+      </>}
     </article>;
   }
 
-  return <div className="app-shell">
+  return <div className={embedded ? 'app-shell embedded' : 'app-shell'}>
+    <datalist id="ofl-boards">{boardNames.map(name => <option key={name} value={name} />)}</datalist>
+    <datalist id="ofl-cables">{cableNames.map(name => <option key={name} value={name} />)}</datalist>
+    <datalist id="ofl-recent">{recent.map(name => <option key={name} value={name} />)}</datalist>
     <aside className="sidebar">
-      <div className="brand"><div className="brand-mark">OF</div><div><strong>openFPGALoader</strong><span>Control Center</span></div></div>
+      {!embedded && <div className="brand"><div className="brand-mark">OF</div><div><strong>openFPGALoader</strong><span>Control Center</span></div></div>}
       <nav>{tabs.map(tab => <button key={tab.id} className={activeTab === tab.id ? 'nav-item active' : 'nav-item'} onClick={() => setActiveTab(tab.id)}>
         <span>{tab.label}</span><small>{tab.detail}</small>
       </button>)}</nav>
@@ -433,46 +596,76 @@ export default function App() {
 
     <main>
       <header className="topbar">
-        <div><div className="eyebrow">Professional FPGA programming workstation</div><h1>{tabs.find(tab => tab.id === activeTab)?.label}</h1></div>
+        <div><div className="eyebrow">{tabs.find(tab => tab.id === activeTab)?.detail}</div><h1>{tabs.find(tab => tab.id === activeTab)?.label}</h1></div>
         <div className="top-actions">
-          {runningJob && <button className="button danger" onClick={stopSelectedJob}>Stop running job</button>}
-          <button className="button ghost" onClick={() => setForm(defaultOperationForm)}>Reset form</button>
-          <button className="button primary" disabled={!health?.available} onClick={() => startJob()}>Run operation</button>
+          {runningJob && <button className="button danger" onClick={stopSelectedJob}>Stop</button>}
+          <button className="button ghost" onClick={() => { if (window.confirm('Clear every field of the form?')) setForm(defaultOperationForm); }}>Clear form</button>
+          <button className={persistent ? 'button primary persistent' : 'button primary'} disabled={blockers.length > 0 || Boolean(runningJob)}
+            title={blockers[0] ?? `${commandPreview}  (Ctrl+Enter)`} onClick={runFromForm}>{runningJob ? 'Running…' : runLabel}</button>
         </div>
       </header>
+
+      {(blockers.length > 0 || warnings.length > 0) && <div className="readiness">
+        {blockers.map(text => <div key={text} className="readiness-item blocker">{text}</div>)}
+        {warnings.map(text => <div key={text} className="readiness-item">{text}</div>)}
+      </div>}
+      {selectedJob && <div className={`result result-${selectedJob.status}`}>
+        <strong>{selectedJob.status === 'running' || selectedJob.status === 'queued' ? `Running for ${seconds(selectedJob).toFixed(0)} s`
+          : selectedJob.status === 'succeeded' ? `Done in ${seconds(selectedJob).toFixed(1)} s`
+          : selectedJob.status === 'stopped' ? 'Stopped' : `Failed${selectedJob.exitCode != null ? ` (exit code ${selectedJob.exitCode})` : ''}`}</strong>
+        <span>{lastLine}</span>
+        {!consoleOpen && <button className="copy" onClick={() => setConsoleOpen(true)}>Show output</button>}
+      </div>}
 
       {notice && <div className="notice" onClick={() => setNotice('')}>{notice}</div>}
       {!health?.available && <div className="warning"><strong>openFPGALoader was not found.</strong> Set the executable path in Settings, or place it on PATH. The command builder remains available offline.</div>}
 
-      <div className="content">
+      <div className="content" ref={contentRef}>
         {activeTab === 'program' && <>
-          <Card title="Operation" eyebrow="Programming mode">
+          <Card title="Programmer" eyebrow="Step 1 · what is connected" actions={<button className="button ghost" disabled={programmerScanning || !health?.available} onClick={scanProgrammers}>{programmerScanning ? 'Looking…' : 'Find connected programmers'}</button>}>
+            <div className="selection-summary">{form.board ? <>Board <b>{form.board}</b>{form.cable && <> with cable <b>{form.cable}</b></>}</> : form.cable ? <>Cable <b>{form.cable}</b></> : 'Nothing chosen yet.'}
+              {(form.usbSerialNum || form.busdevNum) && <> · USB {form.usbSerialNum ? <>serial <b>{form.usbSerialNum}</b></> : <>bus:device <b>{form.busdevNum}</b></>}
+                <button className="link" onClick={() => patch({ usbSerialNum: '', busdevNum: '' })}>any</button></>}</div>
+            <div className="form-grid two">
+              <TextField label="Board" value={form.board} onChange={board => patch({ board })} placeholder="type to search, e.g. basys3" list="ofl-boards"
+                hint={`A board name sets its cable and FPGA.${boardNames.length ? ` ${boardNames.length} boards known.` : ''}`} />
+              <TextField label="Cable" value={form.cable} onChange={cable => patch({ cable })} placeholder="only for a bare probe, e.g. ft2232" list="ofl-cables"
+                hint={`Needed only without a board, or to override its cable.${cableNames.length ? ` ${cableNames.length} cables known.` : ''}`} />
+            </div>
+            {programmerScan && programmerScan.programmers.length === 0 && <div className="empty-inline">No USB programmer found. Check the cable and the USB permissions (udev rules).</div>}
+            {programmerScan && programmerScan.programmers.length > 0 && <div className="programmer-grid">{programmerScan.programmers.map(renderProgrammer)}</div>}
+          </Card>
+          <Card title="Bitstream" eyebrow={form.programMode === 'dump-flash' ? 'Step 2 · where the flash is read to' : 'Step 2 · what to load'}>
+            {FileInput({ value: form.bitstream, target: "bitstream", list: "ofl-recent", label: form.programMode === 'dump-flash' ? 'Output file' : 'Bitstream file', bad: Boolean(form.bitstream.trim() && fileInfo && !fileInfo.exists && form.programMode !== 'dump-flash'), hint: !form.bitstream.trim() ? (recent.length ? 'Recently loaded files are offered while typing.' : '.bit, .bin, .fs, .svf, .jed, .mcs …')
+                : fileInfo?.exists ? `${describeSize(fileInfo.size ?? 0)}, changed ${new Date(fileInfo.modified ?? '').toLocaleString()}`
+                : fileInfo ? (form.programMode === 'dump-flash' ? 'A new file will be written.' : 'No such file.') : '' })}
+            <details className="more">
+              <summary>More file options</summary>
+              <div className="form-grid two">
+                {FileInput({ value: form.secondaryBitstream, target: "secondaryBitstream", label: "Secondary bitstream", hint: "For supported Xilinx UltraScale boards." })}
+                <TextField label="File type" value={form.fileType} onChange={fileType => patch({ fileType })} placeholder="from the extension" hint="bit, bin, mcs, svf, …" />
+                <TextField label="FPGA part" value={form.fpgaPart} onChange={fpgaPart => patch({ fpgaPart })} placeholder="from the board, e.g. xc7a35tcpg236" />
+              </div>
+            </details>
+          </Card>
+          <Card title="Operation" eyebrow="Step 3 · what to do">
             <div className="mode-grid">{modeCards.map(mode => <button key={mode.id} className={form.programMode === mode.id ? 'mode-card selected' : 'mode-card'} onClick={() => patch({ programMode: mode.id })}>
               <strong>{mode.title}</strong><span>{mode.text}</span>
             </button>)}</div>
-          </Card>
-          <Card title="Bitstreams" eyebrow="Input files">
-            <div className="form-grid two">
-              <FileInput value={form.bitstream} target="bitstream" label="Primary bitstream / output file" hint="Passed as positional BIT_FILE. Also used as the destination for flash dumps." />
-              <FileInput value={form.secondaryBitstream} target="secondaryBitstream" label="Secondary bitstream" hint="For supported Xilinx UltraScale boards." />
-              <TextField label="File type override" value={form.fileType} onChange={fileType => patch({ fileType })} placeholder="bit, bin, mcs, svf, ..." hint="Leave blank to infer from extension." />
-              <TextField label="FPGA part" value={form.fpgaPart} onChange={fpgaPart => patch({ fpgaPart })} placeholder="xc7a35tcsg324-1" />
-            </div>
-          </Card>
-          <Card title="Target" eyebrow="Device selection">
-            <div className="form-grid three">
-              <TextField label="Board" value={form.board} onChange={board => patch({ board })} placeholder="arty" hint="May be used instead of cable." />
-              <TextField label="Cable" value={form.cable} onChange={cable => patch({ cable })} placeholder="cmsisdap" />
-              <TextField label="Device" value={form.device} onChange={device => patch({ device })} placeholder="/dev/ttyUSB0 or COMx" />
-              <TextField label="JTAG frequency" value={form.freq} onChange={freq => patch({ freq })} placeholder="6M, 6000000" />
-              <TextField label="Chain index" value={form.indexChain} onChange={indexChain => patch({ indexChain })} placeholder="0" />
-              <TextField label="Memory offset" value={form.offset} onChange={offset => patch({ offset })} placeholder="0" />
-            </div>
             <div className="toggle-grid">
               <Toggle label="Verify write" checked={form.verify} onChange={verify => patch({ verify })} hint="SPI flash verification" />
               <Toggle label="Reset after operation" checked={form.reset} onChange={reset => patch({ reset })} />
-              <Toggle label="Terminal-style progress" checked={form.forceTerminalMode} onChange={forceTerminalMode => patch({ forceTerminalMode })} />
             </div>
+            <details className="more">
+              <summary>More target options</summary>
+              <div className="form-grid three">
+                <TextField label="Device" value={form.device} onChange={device => patch({ device })} placeholder="serial port, e.g. /dev/ttyUSB0" />
+                <TextField label="JTAG frequency" value={form.freq} onChange={freq => patch({ freq })} placeholder="default, e.g. 6M" />
+                <TextField label="Chain index" value={form.indexChain} onChange={indexChain => patch({ indexChain })} placeholder="first FPGA" />
+                <TextField label="Memory offset" value={form.offset} onChange={offset => patch({ offset })} placeholder="0" />
+              </div>
+              <div className="toggle-grid"><Toggle label="Terminal-style progress" checked={form.forceTerminalMode} onChange={forceTerminalMode => patch({ forceTerminalMode })} /></div>
+            </details>
           </Card>
         </>}
 
@@ -504,8 +697,8 @@ export default function App() {
           </Card>
           <Card title="Probe firmware and chain" eyebrow="Advanced JTAG">
             <div className="form-grid two">
-              <FileInput value={form.bridge} target="bridge" label="spiOverJtag bridge bitstream" hint="Overrides automatic bridge model detection." />
-              <FileInput value={form.probeFirmware} target="probeFirmware" label="Probe firmware" hint="usbBlasterII / xilinxPlatformCableUsb" />
+              {FileInput({ value: form.bridge, target: "bridge", label: "spiOverJtag bridge bitstream", hint: "Overrides automatic bridge model detection." })}
+              {FileInput({ value: form.probeFirmware, target: "probeFirmware", label: "Probe firmware", hint: "usbBlasterII / xilinxPlatformCableUsb" })}
             </div>
             <div className="toggle-grid">
               <Toggle label="Skip probe firmware upload" checked={form.skipProbeFirmwareUpload} onChange={skipProbeFirmwareUpload => patch({ skipProbeFirmwareUpload })} />
@@ -583,18 +776,19 @@ export default function App() {
           </Card>
           <Card title="Microcontroller integration" eyebrow="Vendor-specific features">
             <div className="form-grid two">
-              <FileInput value={form.mcufw} target="mcufw" label="MCU firmware" />
-              <FileInput value={form.userFlash} target="userFlash" label="Gowin user flash file" hint="LittleBee FPGA only" />
+              {FileInput({ value: form.mcufw, target: "mcufw", label: "MCU firmware" })}
+              {FileInput({ value: form.userFlash, target: "userFlash", label: "Gowin user flash file", hint: "LittleBee FPGA only" })}
             </div>
             <div className="toggle-grid"><Toggle label="Connect JTAG to MCU" checked={form.conmcu} onChange={conmcu => patch({ conmcu })} /></div>
           </Card>
         </>}
 
         {activeTab === 'catalogs' && <Card title="Supported hardware catalogs" eyebrow="Live CLI data" actions={<button className="button ghost" onClick={() => loadCatalog(catalogKind)}>Refresh</button>}>
-          <div className="catalog-tabs">{(Object.keys(catalogLabels) as CatalogKind[]).map(kind => <button key={kind} className={catalogKind === kind ? 'active' : ''} onClick={() => loadCatalog(kind)}>{catalogLabels[kind]}</button>)}</div>
+          <div className="catalog-tabs">{(Object.keys(catalogLabels) as CatalogKind[]).map(kind => <button key={kind} className={catalogKind === kind ? 'active' : ''} onClick={() => loadCatalog(kind)}>{catalogLabels[kind]}</button>)}
+            <input className="catalog-filter" type="search" value={catalogFilter} spellCheck={false} placeholder="Filter lines, for example xc7a or winbond" aria-label="Filter the catalog" onChange={event => setCatalogFilter(event.target.value)} /></div>
           {catalogs[catalogKind]?.loading ? <div className="empty-state">Loading {catalogLabels[catalogKind]}…</div> :
             catalogs[catalogKind]?.error ? <div className="empty-state error">{catalogs[catalogKind]?.error}</div> :
-              <pre className="catalog-output">{catalogs[catalogKind]?.output || `Select refresh to query openFPGALoader --list-${catalogKind === 'fpga' ? 'fpga' : catalogKind}.`}</pre>}
+              <pre className="catalog-output">{shownCatalog || `Select refresh to query openFPGALoader --list-${catalogKind === 'fpga' ? 'fpga' : catalogKind}.`}</pre>}
         </Card>}
 
         {activeTab === 'settings' && <>

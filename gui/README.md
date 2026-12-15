@@ -14,6 +14,16 @@ A professional TypeScript GUI for `openFPGALoader`. It provides a local browser-
 - Resizable jobs, command-log, and console panels
 - Configurable executable discovery for Windows, Linux, and macOS
 
+## First load
+
+The Program page goes in three steps: the programmer (Find connected programmers lists the USB
+probes; each offers the boards of its maker as one click, and the cable profile named after its maker
+is chosen), the bitstream (its size and date are shown, a missing file is flagged, recently loaded
+files are offered while typing) and the operation. The Run button names what it does (Load into
+SRAM, Write to flash, Read flash to file), stays off with the reason above the page while something
+is missing, asks before anything that writes non-volatile memory, and runs on Ctrl+Enter. The line
+under the title bar says how the last run ended: its duration, or its exit code and last output line.
+
 ## Feature coverage
 
 The operation model exposes the current openFPGALoader feature surface, including:
@@ -142,3 +152,7 @@ For reliable operation, set an absolute path in **Settings** after building open
 - Browse buttons open the operating-system file picker and insert the selected local path directly. Upload buttons copy the selected file into the backend upload directory and insert that server-local path instead.
 - Manual paths may also be typed directly. In browser mode, relative paths are interpreted from the repository root. In desktop mode, relative paths are interpreted from the user home directory unless `OFL_REPO_ROOT` is set.
 - Flash writes, protection changes, and bulk erase operations can permanently modify target memory. Always review the generated command before running.
+
+## Embedding and links
+
+`OFL_EMBED_ORIGINS` lists the loopback origins that may show the page in a frame; without it `X-Frame-Options: DENY` stays. Links: `?part=`, `?board=`, `?cable=`, `?mode=`, `?tab=`, `?embed=1` (no brand block). The operation form is kept in the browser between visits.
