@@ -84,6 +84,51 @@ std::string spartan6_bridge_model_from_package(const std::string &device_package
 	return lower.substr(0, pos);
 }
 
+/* ISE .cor bridges embed their target device+package string (e.g.
+ * "6slx9csg324") in the header and are only valid for that package.
+ * Return the package portion — the alphanumeric suffix after "6slx"
+ * and the density digits — or an empty string when it cannot be
+ * determined (missing/unreadable file or unexpected header). */
+std::string spartan6_cor_package_suffix(const std::string &cor_path)
+{
+	std::ifstream file(cor_path, std::ios::binary);
+	if (!file)
+		return "";
+
+	char buf[512];
+	file.read(buf, sizeof(buf));
+	const std::string head(buf,
+		static_cast<std::streamsize>(file.gcount()));
+
+	const size_t pos = head.find("6slx");
+	if (pos == std::string::npos)
+		return "";
+
+	size_t cur = pos + 4;
+	while (cur < head.size() &&
+	       std::isdigit(static_cast<unsigned char>(head[cur])))
+		cur++;
+
+	size_t end = cur;
+	while (end < head.size() &&
+	       std::isalnum(static_cast<unsigned char>(head[end])))
+		end++;
+
+	if (end == cur)
+		return "";
+
+	return to_lower_copy(head.substr(cur, end - cur));
+}
+
+bool device_package_ends_with(const std::string &device_package,
+	const std::string &suffix)
+{
+	const std::string lower = to_lower_copy(device_package);
+	return !suffix.empty() && lower.size() >= suffix.size() &&
+		lower.compare(lower.size() - suffix.size(), suffix.size(),
+			suffix) == 0;
+}
+
 std::string detect_config_extension(const std::string &filename)
 {
 	const std::string lower = to_lower_copy(filename);
@@ -1075,11 +1120,26 @@ bool Xilinx::load_bridge()
 			const std::string model = spartan6_bridge_model_from_package(
 				_device_package);
 			if (!model.empty()) {
-				const std::string cor_path = bridge_dir +
-					"/from_ise/spartan-6/" + model + "_spi.cor";
-				if (file_exists(cor_path)) {
-					bitname = cor_path;
-					extension = "cor";
+				/* The 't' may belong to the package (e.g. TQG144) rather
+				 * than the device; if the parsed model has no .cor,
+				 * retry without the trailing 't'. ISE .cor bridges are
+				 * built for a single package, so only accept one whose
+				 * embedded package matches the target part. */
+				std::string cor_model = model;
+				for (int attempt = 0; attempt < 2 && bitname.empty();
+					 attempt++) {
+					const std::string cor_path = bridge_dir +
+						"/from_ise/spartan-6/" + cor_model + "_spi.cor";
+					if (file_exists(cor_path) &&
+					    device_package_ends_with(_device_package,
+						    spartan6_cor_package_suffix(cor_path))) {
+						bitname = cor_path;
+						extension = "cor";
+						break;
+					}
+					if (cor_model.empty() || cor_model.back() != 't')
+						break;
+					cor_model.pop_back();
 				}
 			}
 		}

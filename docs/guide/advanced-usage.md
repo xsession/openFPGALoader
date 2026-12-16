@@ -1,168 +1,94 @@
-# Advanced usage of openFPGALoader
+# Advanced usage
 
-## Resetting an FPGA
+Options and tricks beyond the everyday commands. See the
+[CLI reference](cli-reference.md) for the complete option set.
 
-``` bash
+## Reset the FPGA
+
+```bash
 openFPGALoader [options] -r
 ```
 
-## Using negative edge for TDO's sampling
+## Unstable JTAG reads
 
-If transaction are unstable you can try to change read edge by using
+Sample TDO on the falling edge instead of the rising edge:
 
-``` bash
+```bash
 openFPGALoader [options] --invert-read-edge
 ```
 
-## Reading the bitstream from STDIN
+## Bitstream from STDIN
 
-``` bash
-cat /path/to/bitstream.ext | openFPGALoader --file-type ext [options]
+Pipe the image in; `--file-type` is then **required** (no filename to
+sniff):
+
+```bash
+cat design.bit | openFPGALoader --file-type bit -b <board>
 ```
 
-`--file-type` is required to detect file type.
+Works over a network too:
 
-!!! note
-    It's possible to load a bitstream through network:
-
-    ``` bash
-    # FPGA side
-    nc -lp port | openFPGALoader --file-type xxx [option]
-
-    # Bitstream side
-    nc -q 0 host port < /path/to/bitstream.ext
-    ```
-
-## Automatic file type detection bypass
-
-Default behavior is to use file extension to determine file parser. To avoid this mechanism `--file-type type` must be used.
-
-## FT231/FT232 bitbang mode and pins configuration
-
-FT232R and ft231X may be used as JTAG programmer. JTAG communications are emulated in bitbang mode.
-
-To use these devices user needs to provides both the cable and the pin mapping:
-
-``` bash
-openFPGALoader [options] -cft23XXX --pins=TDI:TDO:TCK:TMS /path/to/bitstream.ext
+```bash
+# FPGA side
+nc -lp 5000 | openFPGALoader --file-type bit -b <board>
+# bitstream side
+nc -q 0 <host> 5000 < design.bit
 ```
 
-where:
+## Bypass extension-based file detection
 
-- ft23XXX may be `ft232RL` or `ft231X`.
-- TDI:TDO:TCK:TMS may be the pin ID (0 \<= id \<= 7) or string value.
+`--file-type <ext>` overrides the extension lookup — also useful when the
+file has a misleading name.
 
-allowed values are:
+## FT231X / FT232R bitbang pins
 
-<table>
-<thead>
-<tr class="header">
-<th>value</th>
-<th>ID</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td><blockquote>
-<p>TXD</p>
-</blockquote></td>
-<td>0</td>
-</tr>
-<tr class="even">
-<td><blockquote>
-<p>RXD</p>
-</blockquote></td>
-<td>1</td>
-</tr>
-<tr class="odd">
-<td><blockquote>
-<p>RTS</p>
-</blockquote></td>
-<td>2</td>
-</tr>
-<tr class="even">
-<td><blockquote>
-<p>CTS</p>
-</blockquote></td>
-<td>3</td>
-</tr>
-<tr class="odd">
-<td><blockquote>
-<p>DTR</p>
-</blockquote></td>
-<td>4</td>
-</tr>
-<tr class="even">
-<td><blockquote>
-<p>DSR</p>
-</blockquote></td>
-<td>5</td>
-</tr>
-<tr class="odd">
-<td><blockquote>
-<p>DCD</p>
-</blockquote></td>
-<td>6</td>
-</tr>
-<tr class="even">
-<td><blockquote>
-<p>RI</p>
-</blockquote></td>
-<td>7</td>
-</tr>
-</tbody>
-</table>
+These adapters have no MPSSE engine; JTAG is bit-banged on GPIO pins and
+you must supply the mapping `TDI:TDO:TCK:TMS` (pin IDs 0–7 or names):
 
-## Writing to an arbitrary address in flash memory
-
-With FPGA using an external SPI flash (*xilinx*, *lattice ECP5/nexus/ice40*, *anlogic*, *efinix*) option `-o` allows one to write raw binary file to an arbitrary adress in FLASH.
-
-## Detect/read/write on primary/secondary flash memories
-
-With FPGA using two external SPI flash (some *xilinx* boards) option `--target-flash` allows to select the QSPI chip.
-
-To detect:
-
-``` bash
-openFPGALoader -b kcu105 -f --target-flash {primary,secondary} --detect
+```bash
+openFPGALoader -c ft232RL --pins=TDI:TDO:TCK:TMS design.bit
 ```
 
-To read the primary flash memory:
+| ID | name | | ID | name |
+|---|---|---|---|---|
+| 0 | TXD | | 4 | DTR |
+| 1 | RXD | | 5 | DSR |
+| 2 | RTS | | 6 | DCD |
+| 3 | CTS | | 7 | RI |
 
-``` bash
-openFPGALoader -b kcu105 -f --target-flash primary --dump-flash --file-size N_BYTES mydump.bin
+## Raw writes at an arbitrary flash offset
+
+`-o`/`--offset` (with `-f`) writes a raw binary anywhere in external SPI
+flash — Xilinx, Lattice ECP5/nexus/iCE40, Anlogic, Efinix:
+
+```bash
+openFPGALoader -b <board> -f -o 0x10000 firmware.bin
 ```
 
-When the SPI flash is known in openFPGALoader's flash database, `--file-size` may be omitted. In that case openFPGALoader dumps from `--offset` to the end of the flash:
+## Boards with two SPI flashes
 
-``` bash
-openFPGALoader -b kcu105 -f --target-flash primary --dump-flash mydump.bin
-openFPGALoader -b kcu105 -f --target-flash primary --dump-flash -o 0x100000 mydump.bin
+`--target-flash primary|secondary|both` selects the chip; `--dump-flash`
+without `--file-size` dumps from `--offset` to end-of-chip when the model
+is known:
+
+```bash
+openFPGALoader -b kcu105 -f --target-flash primary --detect
+openFPGALoader -b kcu105 -f --target-flash primary --dump-flash backup.bin
+openFPGALoader -b kcu105 -f --target-flash secondary \
+  --dump-flash --file-size 0x400000 sec.bin
+openFPGALoader -b kcu105 -f --target-flash secondary \
+  --secondary-bitstream image.bin
 ```
 
-and the second flash memory:
+## Alternative SPI-over-JTAG directory
 
-``` bash
-openFPGALoader -b kcu105 -f --target-flash secondary --dump-flash --file-size N_BYTES --secondary-bitstream mydump.bin
+Override where bridge bitstreams are searched:
+
+```bash
+export OPENFPGALOADER_SOJ_DIR=/somewhere/with/spiOverJtag_xc7a35t.bit.gz
+# or per-invocation:
+OPENFPGALOADER_SOJ_DIR=/somewhere openFPGALoader -b <board> -f image.bit
 ```
 
-To write on secondary flash memory:
-
-``` bash
-openFPGALoader -b kcu105 -f --target-flash secondary --secondary-bitstream mySecondaryBitstream.bin
-```
-
-## Using an alternative directory for *spiOverJtag*
-
-By setting `OPENFPGALOADER_SOJ_DIR` it's possible to override default *spiOverJtag* bitstreams directory:
-
-``` bash
-export OPENFPGALOADER_SOJ_DIR=/somewhere
-openFPGALoader xxxx
-```
-
-or
-
-``` bash
-OPENFPGALOADER_SOJ_DIR=/somewhere openFPGALoader xxxx
-```
+`OPENFPGALOADER_DATA_DIR` overrides the whole data root instead — see
+[CLI reference](cli-reference.md#environment-variables).

@@ -473,9 +473,144 @@ jobs:
             dist/docker-windows/*-win64-setup.exe
             dist/docker-windows/*-win64-setup.exe.sha256
 
+  gui-windows:
+    name: GUI Windows x86_64
+    runs-on: windows-latest
+    needs: [ windows-cross ]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: gui/package-lock.json
+
+      - name: Download portable Windows package
+        uses: actions/download-artifact@v8
+        with:
+          name: openFPGALoader-windows-cross-x86_64
+          path: cli-package
+
+      - name: Verify and extract CLI runtime
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zipPath = Join-Path $env:GITHUB_WORKSPACE 'cli-package\openFPGALoader-windows-cross-x86_64.zip'
+          if (-not (Test-Path $zipPath)) { throw "CLI zip not found: $zipPath" }
+          $expected = ((Get-Content "$zipPath.sha256" -Raw) -split '\s+')[0].ToLowerInvariant()
+          $actual = (Get-FileHash $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $expected) { throw "SHA256 mismatch for openFPGALoader-windows-cross-x86_64.zip" }
+          $runtimeDir = Join-Path $env:GITHUB_WORKSPACE 'cli-runtime'
+          Expand-Archive -LiteralPath $zipPath -DestinationPath $runtimeDir -Force
+          $exe = Join-Path $runtimeDir 'bin\openFPGALoader.exe'
+          if (-not (Test-Path $exe)) { throw "Runtime executable not found: $exe" }
+          "OPENFPGALoader_EXECUTABLE=$exe" >> $env:GITHUB_ENV
+
+      - name: Install GUI dependencies
+        working-directory: gui
+        run: npm ci
+
+      - name: Build Windows installer and portable app
+        working-directory: gui
+        env:
+          OPENFPGALOADER_BUILD: '0'
+        run: npm run dist:win
+
+      - name: Checksum GUI artifacts
+        shell: pwsh
+        run: |
+          Get-ChildItem 'gui\release' -File |
+            Where-Object { $_.Name -notlike '*.sha256' } |
+            ForEach-Object {
+              $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+              [System.IO.File]::WriteAllText("$($_.FullName).sha256", "$hash  $($_.Name)`n")
+            }
+
+      - name: Stage GUI release files
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force gui-dist | Out-Null
+          Get-ChildItem 'gui\release' -File | Copy-Item -Destination gui-dist
+
+      - name: Upload GUI artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: openFPGALoader-gui-windows-x86_64
+          if-no-files-found: error
+          path: gui-dist
+
+  gui-linux:
+    name: GUI Linux x86_64
+    runs-on: ubuntu-24.04
+    needs: [ linux ]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: gui/package-lock.json
+
+      - name: Download Ubuntu package
+        uses: actions/download-artifact@v8
+        with:
+          name: openFPGALoader-ubuntu-22.04-x86_64
+          path: cli-package
+
+      - name: Verify and extract CLI runtime
+        run: |
+          set -euo pipefail
+          tarball="$(ls cli-package/*.tar.gz | head -n 1)"
+          (cd cli-package && sha256sum -c "$(basename "${tarball}").sha256")
+          mkdir -p cli-runtime
+          tar -xzf "${tarball}" -C cli-runtime
+          exe="${GITHUB_WORKSPACE}/cli-runtime/usr/local/bin/openFPGALoader"
+          test -x "${exe}"
+          echo "OPENFPGALoader_EXECUTABLE=${exe}" >> "${GITHUB_ENV}"
+
+      - name: Install AppImage build dependency
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libfuse2 || \
+            sudo apt-get install -y --no-install-recommends libfuse2t64
+
+      - name: Install GUI dependencies
+        working-directory: gui
+        run: npm ci
+
+      - name: Build Linux packages
+        working-directory: gui
+        env:
+          OPENFPGALOADER_BUILD: '0'
+        run: npm run dist:linux
+
+      - name: Checksum GUI artifacts
+        run: |
+          cd gui/release
+          for f in *; do
+            [ -f "${f}" ] || continue
+            case "${f}" in *.sha256) continue ;; esac
+            sha256sum "${f}" > "${f}.sha256"
+          done
+          cd -
+
+      - name: Stage GUI release files
+        run: |
+          mkdir -p gui-dist
+          find gui/release -maxdepth 1 -type f -exec cp {} gui-dist/ \;
+
+      - name: Upload GUI artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: openFPGALoader-gui-linux-x86_64
+          if-no-files-found: error
+          path: gui-dist
+
   release:
     name: Publish GitHub release
-    needs: [ linux, linux-arch, macos, windows-msys2, windows-cross, windows-installer ]
+    needs: [ linux, linux-arch, windows-msys2, windows-cross, windows-installer, gui-windows, gui-linux ]
     runs-on: ubuntu-latest
     permissions:
       contents: write

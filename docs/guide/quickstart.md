@@ -1,68 +1,52 @@
 # Quick start
 
-Get your first FPGA programmed in two commands. This page assumes
-openFPGALoader is installed — see [Installation](install.md) if it is not.
+Two commands between you and a programmed FPGA. Assumes openFPGALoader is
+[installed](install.md).
 
-## 1. Install
+## 1. Program a board
 
-Packages are available for Linux distributions, Windows (MSYS2), and macOS:
-
-- *Debian/Ubuntu*: `sudo apt install openfpgaloader`
-- *Arch Linux*: `sudo pacman -S openfpgaloader`
-- *Fedora*: `sudo dnf copr enable mobicarte/openFPGALoader && sudo dnf install openFPGALoader`
-- *MSYS2*: `pacman -S mingw-w64-ucrt-x86_64-openFPGALoader`
-- *macOS*: `brew install openfpgaloader`
-
-More scenarios (Guix, source builds, Windows cross-compilation, udev rules)
-are covered in [Installation](install.md).
-
-## 2. Program a development board
-
-Replace `my_fpga_board` with any board from the
-[board compatibility list](../compatibility/boards.md) (or
-`openFPGALoader --list-boards`). Choose the memory you want to target:
+Pick a board from the [board list](../compatibility/boards.md) or
+`openFPGALoader --list-boards`:
 
 ```bash
-openFPGALoader -b my_fpga_board my_bitstream.bit  # program SRAM (volatile)
-openFPGALoader -b my_fpga_board -f my_bitstream.bit # program flash (persistent)
+openFPGALoader -b my_board design.bit    # SRAM (volatile)
+openFPGALoader -b my_board -f design.bit # flash (persistent)
 ```
 
-> **Note**
-> When a bitstream is compatible with both, the default is to load it into
-> SRAM. Add `-f` to write flash.
+`-m` (SRAM) is the default when the file fits both; `-f` writes flash.
 
-## 3. Program an FPGA with an external cable
+## 2. Or pick the cable directly
 
-If your FPGA has no built-in programmer, or you prefer an external cable,
-select a cable from the [cable compatibility list](../compatibility/cables.md)
-(or `openFPGALoader --list-cables`):
+No board entry? Select a cable from the
+[cable list](../compatibility/cables.md) or `--list-cables`:
 
 ```bash
-openFPGALoader -c my_cable my_bitstream.bit    # program SRAM
-openFPGALoader -c my_cable -f my_bitstream.bit # program flash
+openFPGALoader -c my_cable design.bit
+openFPGALoader -c my_cable -f design.bit
 ```
 
-> **Note**
-> On some boards (for example Digilent adapters) the converter's signals do
-> not connect directly to the FPGA — in those cases `-c` is required even
-> when a board name exists.
+Several FTDI adapters connected? `-d /dev/ttyUSB0` selects one; without it
+the first is used.
 
-> **Hint**
-> FTDI cable users: `-d` selects a specific FTDI device when several are
-> connected:
->
-> ```bash
-> openFPGALoader -d /dev/ttyUSB0
-> ```
->
-> Without `-d`, openFPGALoader opens the first FTDI adapter it finds.
-
-## 4. Verify and continue
+## 3. Check what the tool sees
 
 ```bash
-openFPGALoader -b my_fpga_board --detect -f -v   # show chain + flash
+openFPGALoader -b my_board --detect -f -v
 ```
 
-If something fails, start with [Troubleshooting](troubleshooting.md).
-To understand what the tool is doing under the hood, read
-[How it works: overview](../how-it-works/overview.md).
+`--detect` prints the JTAG chain (IDCODE, family, model) and, with `-f`,
+the flash chip — without changing anything.
+
+```mermaid
+flowchart LR
+    A["install"] --> B["--list-boards<br/>--scan-usb"]
+    B --> C["-b board design.bit"]
+    C --> D{"works?"}
+    D -->|yes| E["done — or -f for flash"]
+    D -->|no| F["Troubleshooting"]
+```
+
+Next: the [usage tutorial](usage.md) for flash writes, dumps, and erases;
+[Troubleshooting](troubleshooting.md) when something fails; or jump to
+[Theory of operation](../how-it-works/overview.md) to see what just happened
+on the wire.

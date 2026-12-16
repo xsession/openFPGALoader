@@ -1,139 +1,120 @@
 # CLI reference
 
-Complete reference for the `openFPGALoader` command line, grouped by
-purpose. The typical invocation is:
-
-```bash
-openFPGALoader [options] BIT_FILE
-```
-
-Options marked *(default: X)* change the default behavior. For workflow
-examples see the [usage tutorial](usage.md); for what happens underneath,
-see [How it works](../how-it-works/overview.md).
+`openFPGALoader [options] BIT_FILE` — options marked *(default)* change
+built-in behavior. Workflow examples: [usage tutorial](usage.md); internals:
+[Theory of operation](../how-it-works/overview.md).
 
 ## Core operations
 
 | Option | Description |
 |---|---|
-| `BIT_FILE`, `--bitstream` | configuration image to program or dump (also the output name for `--dump-flash`) |
-| `--secondary-bitstream` | second image for boards with two flash chips (some Xilinx UltraScale) |
-| `-m, --write-sram` *(default: true)* | write the bitstream to volatile SRAM |
-| `-f, --write-flash` *(default: false)* | write the bitstream to non-volatile flash |
-| `-r, --reset` | reset the FPGA after the operation |
-| `-o, --offset` *(default: 0)* | start address (bytes) for read/write in non-volatile memory |
-| `--file-size` | number of bytes to dump; omitted or 0 means "offset to end of flash" (known chips) |
-| `--file-type` | file type instead of extension-based detection (required for STDIN input) |
-| `--verify` | verify the write (SPI flash) |
-| `--user-flash` | user-flash image (Gowin LittleBee) |
-| `--mcufw` | microcontroller firmware (Xilinx SoC MCU path) |
-| `--conmcu` | connect JTAG to the MCU instead of the FPGA fabric |
+| `BIT_FILE`, `--bitstream` | image to program, or dump output name |
+| `--secondary-bitstream` | second image for two-flash boards (Xilinx UltraScale) |
+| `-m, --write-sram` *(default)* | write volatile SRAM |
+| `-f, --write-flash` | write non-volatile flash |
+| `-r, --reset` | reset FPGA after the operation |
+| `-o, --offset` *(0)* | start address in non-volatile memory |
+| `--file-size` | dump length; omitted/0 = offset → end of flash (known chips) |
+| `--file-type` | override extension detection (required for STDIN) |
+| `--verify` | verify the write |
+| `--user-flash` | Gowin user-flash image |
+| `--mcufw` | Xilinx SoC MCU firmware |
+| `--conmcu` | reach the MCU TAP instead of the FPGA fabric |
 
 ## Target selection
 
 | Option | Description |
 |---|---|
-| `-b, --board` | board name — implies cable, FPGA part, pins, mode (list with `--list-boards`) |
-| `-c, --cable` | JTAG/SPI/DFU cable keyword (list with `--list-cables`) |
-| `--fpga-part` | FPGA model+package (e.g. `xc7a35tcsg324`); needed when the board is not in the catalog |
-| `--index-chain` | zero-based position of the target device in the JTAG chain |
-| `--misc-device` | add a non-FPGA JTAG device `<idcode,irlen,name>` to the chain model |
-| `--external-flash` | select the external flash on devices with internal + external storage |
-| `--external-flash-type` | force the external SPI flash model by JEDEC ID (e.g. `0x202013`) or part name (e.g. `M25P40`) |
-| `--target-flash` | board with two SPI flashes: `primary` (default), `secondary`, or `both` |
-| `-B, --bridge` | disable automatic bridge model detection by providing the bridge bitstream |
+| `-b, --board` | board name — implies cable, FPGA part, pins, mode (`--list-boards`) |
+| `-c, --cable` | cable keyword (`--list-cables`) |
+| `--fpga-part` | device+package, e.g. `xc7a35tcsg324` |
+| `--index-chain` | zero-based target index in the JTAG chain |
+| `--misc-device` | extra chain device `<idcode,irlen,name>` |
+| `--external-flash` | use the external flash on dual-storage devices |
+| `--external-flash-type` | force flash model by JEDEC ID (`0x202013`) or name (`M25P40`) |
+| `--target-flash` | `primary` *(default)* / `secondary` / `both` |
+| `-B, --bridge` | force a specific bridge bitstream; disables auto-detection |
 
 ## Flash operations
 
 | Option | Description |
 |---|---|
-| `--dump-flash` | dump flash to a file (with `--file-size` limits the window) |
-| `--bulk-erase` | erase the whole flash (Lattice internal: `ALL` sector mask) |
-| `--flash-sector` | sector selection — Lattice internal (`CFG`, `UFM`, `FEATURE`, `SRAM`, `ALL`), Altera MAX10 (`CFM0..2`, `UFM0..1`, comma-separated), Xilinx XCF |
-| `--enable-quad` | enable quad mode for the SPI flash |
-| `--disable-quad` | disable quad mode for the SPI flash |
-| `--protect-flash` | protect an SPI flash area |
-| `--unprotect-flash` | unprotect flash blocks |
-| `--detect-external-flash` | detect and display the external SPI flash chip |
-| `--list-flash` | list the supported SPI flash chips |
+| `--dump-flash` | dump flash to file |
+| `--bulk-erase` | erase whole flash / internal NVCM (`ALL` mask on Lattice) |
+| `--flash-sector` | Lattice `CFG,UFM,FEATURE,SRAM,ALL`; MAX10 `CFM0..2,UFM0..1`; Xilinx XCF |
+| `--enable-quad` / `--disable-quad` | quad-I/O mode for capable flashes |
+| `--protect-flash` / `--unprotect-flash` | block protection |
+| `--detect-external-flash` | identify the external SPI flash |
+| `--list-flash` | list supported SPI flash chips |
 
 ## Execution modes
 
 | Option | Description |
 |---|---|
-| `--dfu` | DFU (USB) mode — `--altsetting` selects the DFU interface alternate setting |
-| `--xvc` | use Xilinx Virtual Cable (client); `--ip`/`--port` address the endpoint |
-| `--spi` | direct SPI mode (FTDI serial mode only) |
-| `--pins` | pin config `TDI:TDO:TCK:TMS` (JTAG bitbang) or `MOSI:MISO:SCK:CS[:HOLDN:WPN]` (SPI) |
-| `--ip` | IP address (XVC client, remote bitbang) |
-| `--port` | XVC / remote bitbang TCP port (default 3721) |
-| `--altsetting` | DFU interface alternate setting |
+| `--dfu` | USB DFU mode; `--altsetting` picks the interface |
+| `--xvc` | XVC client; `--ip`/`--port` address the endpoint |
+| `--spi` | direct SPI mode (FTDI serial) |
+| `--pins` | JTAG `TDI:TDO:TCK:TMS` or SPI `MOSI:MISO:SCK:CS[:HOLDN:WPN]` |
+| `--ip` | XVC / remote-bitbang host |
+| `--port` | TCP port (default 3721) |
 
 ## Probe selection
 
 | Option | Description |
 |---|---|
-| `--vid` | probe USB vendor ID |
-| `--pid` | probe USB product ID |
+| `--vid` / `--pid` | USB vendor/product ID |
 | `--cable-index` | probe index (FTDI, CMSIS-DAP) |
-| `--busdev-num` | select a probe by `bus_num:device_addr` |
-| `--usb-serial-num` | USB iSerial — FTDI chip serial, or ESP32 iSerialNumber substring |
-| `--ftdi-serial` | FTDI chip serial number (deprecated, use `--usb-serial-num`) |
-| `--ftdi-channel` | FTDI channel 0-3 (maps to A-D) |
-| `-d, --device` | device node, e.g. `/dev/ttyUSB0` (FTDI serial mode) |
-| `--scan-usb` | scan USB and list connected probes |
+| `--busdev-num` | `bus_num:device_addr` |
+| `--usb-serial-num` | USB iSerial (FTDI serial or ESP32 substring) |
+| `--ftdi-serial` | FTDI chip serial *(deprecated)* |
+| `--ftdi-channel` | FTDI channel 0–3 (A–D) |
+| `-d, --device` | device node, e.g. `/dev/ttyUSB0` |
+| `--scan-usb` | list connected probes |
 
 ## JTAG tuning
 
 | Option | Description |
 |---|---|
-| `--freq` | requested JTAG frequency (Hz); the log reports the real frequency |
-| `--invert-read-edge` | sample TDO on the negative edge (unstable links) |
-| `--status-pin` | FTDI GPIO pin used as a status indicator (active low) |
+| `--freq` | requested JTAG clock (Hz); log prints the real frequency |
+| `--invert-read-edge` | sample TDO on the falling edge |
+| `--status-pin` | FTDI GPIO status pin (active low) |
 
 ## Cable firmware (Xilinx Platform Cable USB)
 
 | Option | Description |
 |---|---|
-| `--probe-firmware` | firmware for the JTAG probe (`usbBlasterII` / `xilinxPlatformCableUsb`) |
-| `--skip-probe-firmware-upload` | do not upload FX2 firmware; open an already-initialized `03fd:0008` |
-| `--xpcu-direct-xp2-firmware` | for a cold `03fd:0013`, upload `xusb_xp2.hex` directly instead of `xusb_xp2_loader.hex` |
+| `--probe-firmware` | `usbBlasterII` / `xilinxPlatformCableUsb` |
+| `--skip-probe-firmware-upload` | reuse an initialized `03fd:0008` FX2 |
+| `--xpcu-direct-xp2-firmware` | cold `03fd:0013` → upload `xusb_xp2.hex` directly |
 
-## Diagnostics and output
+## Diagnostics
 
 | Option | Description |
 |---|---|
-| `--detect` | detect the FPGA (add `-f` to also show the connected flash) |
-| `--list-boards` | list supported boards |
-| `--list-cables` | list supported cables |
-| `--list-fpga` | list supported FPGAs |
-| `-v, --verbose` | verbose output |
-| `--verbose-level` | -1 quiet, 0 normal, 1 verbose, 2 debug |
+| `--detect` | detect FPGA; add `-f` for the flash too |
+| `--list-boards` / `--list-cables` / `--list-fpga` | compiled-in catalogs |
+| `-v` / `--verbose-level` | verbose / `-1` quiet … `2` debug |
 | `--quiet` | no progress bar |
-| `--force-terminal-mode` | emit progress-bar output even when not attached to a terminal |
-| `-D, --read-dna` | read the FPGA DNA (Xilinx only) |
-| `-X, --read-xadc` | read the XADC (Xilinx only) |
-| `--read-register` | read a status register (Xilinx only) |
-| `-V, --version` | print version |
-| `-h, --help` | print help |
+| `--force-terminal-mode` | progress output without a TTY |
+| `-D, --read-dna` / `-X, --read-xadc` / `--read-register` | Xilinx readback |
+| `-V` / `-h` | version / help |
 
 ## Environment variables
 
 | Variable | Effect |
 |---|---|
-| `OPENFPGALOADER_DATA_DIR` | absolute path of the data directory (the `share/openFPGALoader` folder with bridge bitstreams and XPCU firmware). Overrides the automatic search, which tries in order: `<exe dir>\share\openFPGALoader`, `<exe dir>\..\share\openFPGALoader` (portable layout), the working-directory variants, then the compiled-in install prefix |
-| `OPENFPGALOADER_SOJ_DIR` | directory containing SPI-over-JTAG bridge bitstreams (default: the resolved data directory) |
-| `OPENFPGALOADER_XUSB_FIRMWARE` | explicit XPCU boot firmware HEX path |
-| `OPENFPGALOADER_XUSB_XLP_FIRMWARE` / `OPENFPGALOADER_XUSB_XP2_FIRMWARE` | explicit XPCU second-stage HEX paths |
-| `OPENFPGALOADER_XPCU_CONTROL_BITBANG=1` | force the safe XPCU control-transfer JTAG path |
-| `OPENFPGALOADER_XPCU_SKIP_FIRMWARE_UPGRADE=1` | skip second-stage FX2 reloads (see the [XPCU field notes](../debug/xpcu/windows-setup.md) for the full list) |
+| `OPENFPGALOADER_DATA_DIR` | data root (`share/openFPGALoader`: bridges, firmware, drivers). Auto-search order: `<exe>/share/openFPGALoader` → `<exe>/../share/openFPGALoader` → cwd variants → compiled-in prefix |
+| `OPENFPGALOADER_SOJ_DIR` | bridge-bitstream directory only |
+| `OPENFPGALOADER_XUSB_FIRMWARE` | explicit XPCU boot HEX |
+| `OPENFPGALOADER_XUSB_XLP_FIRMWARE` / `_XP2_FIRMWARE` | explicit XPCU second-stage HEX |
+| `OPENFPGALOADER_XPCU_CONTROL_BITBANG=1` | force XPCU control-transfer JTAG |
+| `OPENFPGALOADER_XPCU_ACCELERATED=1` | force XPCU accelerated bulk engine (default off on Windows) |
+| `OPENFPGALOADER_XPCU_SKIP_FIRMWARE_UPGRADE=1` | skip FX2 second-stage reloads |
+| `OPENFPGALOADER_XPCU_SKIP_XLP_RECOVERY=1` | skip automatic `xusb_xlp.hex` reload when cable CPLD reports version `0000` |
 
-## Default behavior worth knowing
+## Defaults worth knowing
 
-- Without `-f`, a loadable bitstream goes to **SRAM**.
-- The file type is detected from the **extension**; pass `--file-type` to
-  override (mandatory when reading from STDIN:
-  `cat design.bit | openFPGALoader --file-type bit ...`).
-- `--dump-flash` without `--file-size` dumps to the **end of the chip**
-  when the flash model is known.
-- Bridge bitstreams are searched in the installed data root, overridable by
-  `OPENFPGALOADER_SOJ_DIR`.
+- No `-f` → **SRAM** load.
+- File type comes from the **extension**; `--file-type` overrides.
+- `--dump-flash` without `--file-size` dumps to **end of chip** when the
+  model is known.

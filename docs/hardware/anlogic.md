@@ -1,46 +1,23 @@
 # Anlogic
 
-## Sipeed Lichee Tang
+Exposure path: JTAG with the FPGA's internal JTAG-to-SPI bypass — no SOJ
+bridge. Tested on Sipeed Lichee Tang.
 
-For this target, *openFPGALoader* supports *svf* and *bit*.
+Supports `.bit` (SRAM + SPI flash) and `.svf`.
 
-### bit file load (memory)
-
-``` bash
-openFPGALoader -m -b licheeTang /somewhere/project/prj/*.bit
+```bash
+openFPGALoader -m -b licheeTang /path/to/design.bit    # SRAM (default)
+openFPGALoader -f -b licheeTang /path/to/design.bit    # SPI flash
+openFPGALoader -b licheeTang /path/to/design.svf       # SVF playback
 ```
 
-Since `-m` is the default, this argument is optional.
+## Producing `.svf`
 
-### bit file load (spi flash)
+Anlogic TD: *Tools → Device Chain* → add the bit file → *Create svf*.
 
-``` bash
-openFPGALoader -f -b licheeTang /somewhere/project/prj/*.bit
-```
+Or with [prjtang](https://github.com/mmicko/prjtang):
 
-### svf file load
-
-It's possible to produce this file by using *TD*:
-
-- Tools-\>Device Chain
-- Add your bit file
-- Option : Create svf
-
-or by using [prjtang project](https://github.com/mmicko/prjtang):
-
-``` bash
-mkdir build
-cd build
-cmake ../
-make
-```
-
-Now a file called *tangbit* is present in current directory and has to be used as follows:
-
-``` bash
-tangbit --input /somewhere.bit --svf bitstream.svf
-```
-
-``` bash
-openFPGALoader -b licheeTang /somewhere/*.svf
+```bash
+mkdir build && cd build && cmake ../ && make
+tangbit --input /path/to/design.bit --svf design.svf
 ```

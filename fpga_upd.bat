@@ -108,3 +108,29 @@ docker compose -f docker-compose.cross-windows.yml run --rm windows-cross
 act -j windows-cross -P ubuntu-24.04=ghcr.io/catthehacker/ubuntu:act-latest --container-architecture linux/amd64 -vv
 
 ./openFPGALoader.exe -c digilent_hs3 -v --fpga-part xc7a200tfbg676 --index-chain 0 -f ./firmware_file.mcs 
+
+
+rem ============================================================
+rem  Xilinx Platform Cable USB - DLC9LP (Spartan-6 xc6slx9tqg144)
+rem ------------------------------------------------------------
+rem  The DLC9LP factory FX2 firmware leaves the cable CPLD
+rem  unconfigured (CPLD version 0000) -> accelerated engine
+rem  cannot prime and EP0 stalls until power cycle.
+rem  Fix: xpcu-dlc9lp.bat auto-loads xusb_xlp.hex (FX2 RAM)
+rem  which initializes the CPLD. One-time per power cycle.
+rem ============================================================
+
+rem Preferred: helper script sets all env vars for you
+xpcu-dlc9lp.bat --fpga-part xc6slx9tqg144 --external-flash --dump-flash flash_dump.mcs
+
+rem Equivalent manual PowerShell (if you don't use the .bat):
+rem   $env:OPENFPGALOADER_XPCU_ACCELERATED=1
+rem   $env:OPENFPGALOADER_DATA_DIR="E:\GIT\openFPGALoader\deploy\ise_programmer_bins"
+rem   $env:OPENFPGALOADER_SOJ_DIR="E:\GIT\openFPGALoader\src\transport_db\spiOverJtag"
+rem   .\out\build\windows-release-static-full\openFPGALoader.exe -c xilinxPlatformCableUsb --fpga-part xc6slx9tqg144 --external-flash --dump-flash flash_dump.mcs
+rem
+rem Flash write example:
+rem   xpcu-dlc9lp.bat --fpga-part xc6slx9tqg144 --external-flash -f ..\..\..\..\test_fw\EL-24-02\mcc_servo_fpga_fw-0v3-2024_0620_0922.mcs
+rem
+rem Quick cable/FPGAs check:
+rem   xpcu-dlc9lp.bat --detect -v

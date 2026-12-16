@@ -1,88 +1,60 @@
 # Usage tutorial
 
-This tutorial walks through the operations you will actually perform, in
-the order you learn them. Each section ends with the exact command to run.
-The full option set is in the [CLI reference](cli-reference.md); this page
-teaches the workflow.
+The operations you will actually run, in learning order. Every section ends
+with the command. Full option set: [CLI reference](cli-reference.md).
 
-> **Prerequisite**
-> You have openFPGALoader installed (see [Installation](install.md)) and
-> your cable is recognized. A quick sanity check:
+> **Prerequisite** — sanity check first:
 >
 > ```bash
-> openFPGALoader --list-boards     # your board is in the list
-> openFPGALoader --scan-usb        # your cable appears
+> openFPGALoader --list-boards   # your board is listed
+> openFPGALoader --scan-usb     # your cable appears
 > ```
 
-## 1. Program the FPGA in SRAM (volatile)
-
-The fastest operation: the design appears on the board immediately and
-disappears with power.
+## 1. Load SRAM (volatile)
 
 ```bash
-openFPGALoader -b <board> <bitstream>
-# e.g.
-openFPGALoader -b arty impl/pnr/artix7.bit
+openFPGALoader -b <board> design.bit
+openFPGALoader -c <cable> --fpga-part xc7a35tcsg324 design.bit   # no board entry
 ```
 
-`-m` is implied. If your board is not in the catalog but your cable and
-FPGA part are, use the cable and part directly:
+The design runs immediately and vanishes on power-off. `-m` is implied.
+
+## 2. Write flash (persistent)
 
 ```bash
-openFPGALoader -c <cable> --fpga-part xc7a35tcsg324 design.bit
+openFPGALoader -b <board> -f design.bit
 ```
 
-## 2. Program the flash (non-volatile)
+Internally: JEDEC ID → unprotect → erase → page-program → relock → reset.
+On Xilinx this first loads a temporary
+[SPI-over-JTAG bridge](../how-it-works/spi-over-jtag.md) — see
+[flash programming](../how-it-works/flash-programming.md).
 
-Same image, written to the persistent configuration flash so the board boots
-it on power-up:
-
-```bash
-openFPGALoader -b <board> -f <bitstream>
-```
-
-What happens under the hood (see [flash programming](../how-it-works/flash-programming.md)
-for the full lifecycle): the tool identifies the flash by its JEDEC ID,
-unprotects and erases the needed region, programs page by page, and
-relocks. On Xilinx boards this also means loading a temporary
-[SPI-over-JTAG bridge](../how-it-works/spi-over-jtag.md) into SRAM first.
-
-> **Note**
-> File format matters per vendor — the right extension comes from your
-> synthesis tool: Xilinx `.bit`/`.bin`/`.mcs`, Lattice `.bit`/`.jed`/`.mcs`,
-> Intel `.svf`/`.rbf`/`.rpd`/`.pof`, Gowin `.fs`, Efinix `.hex`/`.bin`,
-> Anlogic `.bit`/`.svf`, iCE40 `.bin`. See the
-> [hardware guides](../hardware/xilinx.md) for family-specific recipes.
+File formats per vendor: Xilinx `.bit`/`.bin`/`.mcs`, Lattice
+`.bit`/`.jed`/`.mcs`, Intel `.svf`/`.rbf`/`.rpd`/`.pof`, Gowin `.fs`, Efinix
+`.hex`/`.bin`, Anlogic `.bit`/`.svf`, iCE40 `.bin` — details in the
+[hardware notes](../hardware/xilinx.md).
 
 ## 3. Verify the write
 
-Flash writes are verified explicitly:
-
 ```bash
-openFPGALoader -b <board> -f --verify <bitstream>
+openFPGALoader -b <board> -f --verify design.bit
 ```
 
-For SRAM, `--verify` re-reads the fabric through the vendor readback where
-supported.
+Reads the flash back and compares. For SRAM, `--verify` uses vendor readback
+where supported.
 
 ## 4. Dump the flash
 
-Back up or inspect what is in the flash:
-
 ```bash
-# whole flash (size auto-detected from the JEDEC database)
-openFPGALoader -b <board> --dump-flash flash_dump.bin
-
-# from an offset to the end
-openFPGALoader -b <board> --dump-flash -o 0x100000 tail.bin
-
-# an explicit window
-openFPGALoader -b <board> --dump-flash -o 0x1000 --file-size 0x2000 window.bin
+openFPGALoader -b <board> --dump-flash backup.bin                 # whole chip
+openFPGALoader -b <board> --dump-flash -o 0x100000 tail.bin       # offset → end
+openFPGALoader -b <board> --dump-flash -o 0x1000 --file-size 0x2000 win.bin
 ```
 
-For Lattice MachXO2/3, `--dump-flash` reads the **internal** NVCM (CFG pages
-followed by UFM pages) instead of an external chip; for Altera MAX10 it
-reads the internal flash.
+Size is auto-detected from the JEDEC database when the chip is known.
+Lattice MachXO2/3 dumps the **internal** NVCM (CFG+UFM pages); MAX10 dumps
+its internal flash.
 
 ## 5. Erase the flash
 
@@ -90,19 +62,17 @@ reads the internal flash.
 openFPGALoader -b <board> --bulk-erase
 ```
 
-> **Warning**
-> On Lattice MachXO2/MachXO3, a plain `--bulk-erase` uses the `ALL` mask,
+> **Warning** — Lattice MachXO2/3: plain `--bulk-erase` uses mask `ALL`,
 > which also erases the **feature row** and can make the board look bricked.
-> Prefer a scoped erase:
+> Scope it instead:
 >
 > ```bash
 > openFPGALoader -b <board> --bulk-erase --flash-sector CFG
 > ```
 >
-> See the [recovery field note](../debug/machxo3-recovery-after-bulk-erase.md)
-> if it already happened.
+> Recovery: [MachXO3 field note](../debug/machxo3-recovery-after-bulk-erase.md).
 
-For Altera MAX10 internal flash, select sectors explicitly:
+MAX10 internal flash takes a sector list:
 
 ```bash
 openFPGALoader -b step-max10_v1 -f --flash-sector UFM1,CFM0,CFM2 design.pof
@@ -111,82 +81,73 @@ openFPGALoader -b step-max10_v1 -f --flash-sector UFM1,CFM0,CFM2 design.pof
 ## 6. Detect: what is the tool seeing?
 
 ```bash
-openFPGALoader -b <board> --detect            # FPGA (and, with -f, the flash)
-openFPGALoader -c <cable> --detect -v         # verbose: chain, IDCODE, versions
-openFPGALoader --detect-external-flash        # external flash model only
-openFPGALoader --list-flash                   # supported flash chips
+openFPGALoader -b <board> --detect                  # chain (+ flash with -f)
+openFPGALoader -c <cable> --detect -v               # verbose: IDCODEs, IR len
+openFPGALoader --detect-external-flash              # external flash model
+openFPGALoader --list-flash                         # supported flash chips
 ```
 
-`--detect` is the single most useful diagnostic: it runs chain detection
-and reports IDCODE, family, model, and IR length (plus the flash model when
-`-f` is present) without changing anything.
+`--detect` changes nothing — it is the first command to run when anything
+looks wrong.
 
-## 7. Write raw data at an arbitrary flash offset
+## 7. Write raw data at an offset
 
-Useful for updating soft-core firmware or data areas without touching the
-bitstream:
+For soft-core firmware or data areas, without touching the bitstream:
 
 ```bash
 openFPGALoader -b <board> -f -o 0x10000 firmware.bin
 ```
 
-Works with Xilinx, Lattice (ECP5/nexus/ice40), Anlogic, and Efinix external
+Works on Xilinx, Lattice (ECP5/nexus/iCE40), Anlogic, and Efinix external
 flash.
 
 ## 8. Boards with two flash chips
 
-Some UltraScale boards (KCU105/116, VCU118/128, ...) have primary and
-secondary SPI flashes:
+UltraScale boards (KCU105/116, VCU118/128, …) have primary + secondary SPI
+flashes:
 
 ```bash
-# detect both
-openFPGALoader -b kcu105 -f --target-flash primary --detect
 openFPGALoader -b kcu105 -f --target-flash secondary --detect
-
-# program only the secondary with arbitrary data
-openFPGALoader -b vcu118 -f --target-flash secondary --bitstream data.bin
-
-# program both (SPIx8, two .mcs images from Vivado)
 openFPGALoader -b vcu118 -f --target-flash both \
-  --bitstream impl/pnr/design_primary.mcs \
-  --secondary-bitstream impl/pnr/design_secondary.mcs
+  --bitstream primary.mcs --secondary-bitstream secondary.mcs   # SPIx8
 ```
 
-## 9. Multiple devices on one JTAG chain
+## 9. Multi-device JTAG chains
 
-When the FPGA shares its chain with other JTAG devices (e.g. a Spartan-3
-with an independent XCF PROM, or a bridge CPLD), select the target by its
-zero-based index:
+When the FPGA shares its chain (bridge CPLD, XCF PROM, …), pick the target
+by zero-based index:
 
 ```bash
 openFPGALoader -c <cable> --index-chain 1 -f image.mcs
 ```
 
-Run `--detect -v` first to see the numbered chain. If a passive device
-disturbs the index, absorb it with `--misc-device <idcode,irlen,name>`.
+Run `--detect -v` first to see the numbered chain; absorb passive devices
+with `--misc-device <idcode,irlen,name>`.
 
-## 10. A complete example workflow (Xilinx Artix-7)
+## 10. Full example — Artix-7 board
 
 ```bash
-# 1. see the chain and the flash
-openFPGALoader -b nexys_a7_50 --detect -f -v
+openFPGALoader -b nexys_a7_50 --detect -f -v          # see chain + flash
+openFPGALoader -b nexys_a7_50 -m design.bit           # load and watch it run
+openFPGALoader -b nexys_a7_50 --dump-flash backup.bin # back up flash
+openFPGALoader -b nexys_a7_50 -f --verify design.bit  # write, verified
+# power-cycle — board now boots from flash
+```
 
-# 2. load the design and watch it run
-openFPGALoader -b nexys_a7_50 -m impl/pnr/design.bit
-
-# 3. back up the existing flash
-openFPGALoader -b nexys_a7_50 --dump-flash backup.bin
-
-# 4. write the new bitstream to flash, verified
-openFPGALoader -b nexys_a7_50 -f --verify impl/pnr/design.bit
-
-# 5. power-cycle the board — it now boots from flash
+```mermaid
+flowchart LR
+    S["--detect -v"] --> M["-m SRAM load"]
+    M --> D["--dump-flash backup"]
+    D --> F["-f --verify flash write"]
+    F --> P["power-cycle → boots from flash"]
 ```
 
 ## Where to go next
 
+- [GUI app](gui.md) — the same operations from a desktop interface
 - [Advanced usage](advanced-usage.md) — STDIN bitstreams, FT231X/FT232R
-  bitbang pins, negative-edge sampling, alternative bridge directories.
-- [CLI reference](cli-reference.md) — every option, grouped.
-- [Troubleshooting](troubleshooting.md) — when a step above does not work.
-- [How it works](../how-it-works/overview.md) — what each step does inside.
+  bitbang pins, negative-edge sampling, `OPENFPGALOADER_SOJ_DIR`
+- [CLI reference](cli-reference.md) — every option, grouped
+- [Troubleshooting](troubleshooting.md) — when a step fails
+- [Theory of operation](../how-it-works/overview.md) — what each step does
+  inside
