@@ -79,6 +79,8 @@ npm run desktop
 
 The first launch may download the Electron runtime. The desktop launcher removes any inherited `ELECTRON_RUN_AS_NODE` variable so shells started from Electron-based development tools cannot accidentally launch the application as plain Node.js. Persistent uploads and executable settings are stored below Electron's per-user `userData` directory rather than inside the installation folder.
 
+`starter.bat` / `starter.sh` in this folder do the same with fewer surprises: dependencies are installed (`npm ci`), the app rebuilt (`npm run build`) and the openFPGALoader runtime synced (`npm run sync:runtime`) only when needed. `starter --check` verifies the setup without launching, `starter --browser` runs the bundled `dist/electron-backend/server.mjs` on `PORT` (default 8787) and opens the page in a browser, and `--rebuild` forces a rebuild. The repository-root `start-gui.bat` remains the simplest launcher on Windows and still prefers an unpacked packaged build under `release/` when present.
+
 ## Desktop packaging
 
 Create an unpacked test application in `gui/release/`:
