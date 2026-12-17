@@ -396,7 +396,12 @@ export default function App() {
     setBrowsingTarget(browseKey);
     setNotice('');
     try {
-      const selected = await api<{ path?: string; cancelled?: boolean }>('/api/browse', { method: 'POST' });
+      // Read flash writes its output file: a Save dialog, where a new name may be typed
+      const save = target === 'bitstream' && form.programMode === 'dump-flash';
+      const current = target ? String(form[target] ?? '') : executableInput;
+      const selected = await api<{ path?: string; cancelled?: boolean }>('/api/browse', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ save, name: current })
+      });
       if (selected.path) {
         if (target) patch({ [target]: selected.path } as Partial<OperationForm>);
         else setExecutableInput(selected.path);

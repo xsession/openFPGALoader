@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import type { Response } from 'express';
 import { buildOpenFpgaArgs, quoteCommand } from '../shared/command.js';
+import { browseCommand } from './browse.js';
 import { defaultOperationForm, type CatalogKind, type DetectedFpga, type HealthResponse, type JobEvent, type JobStatus, type JobSummary, type OperationForm, type ProgrammerDetectResponse, type ProgrammerScanResponse, type ScannedProgrammer } from '../shared/types.js';
 
 const moduleDir = path.dirname(fileURLToPath(import.meta.url));
@@ -321,24 +322,6 @@ app.post('/api/programmers/detect', async (req, res) => {
   res.json(response);
 });
 
-function browseCommand(): { executable: string; args: string[] } | null {
-  if (process.platform === 'win32') {
-    const script = [
-      '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
-      'Add-Type -AssemblyName System.Windows.Forms',
-      '$dialog = New-Object System.Windows.Forms.OpenFileDialog',
-      "$dialog.Title = 'Select file'",
-      "$dialog.Filter = 'All files (*.*)|*.*'",
-      '$dialog.CheckFileExists = $true',
-      '$dialog.Multiselect = $false',
-      'if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $dialog.FileName }'
-    ].join('; ');
-    return { executable: 'powershell.exe', args: ['-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-Command', script] };
-  }
-  if (process.platform === 'darwin') return { executable: 'osascript', args: ['-e', 'POSIX path of (choose file with prompt "Select file")'] };
-  if (process.platform === 'linux') return { executable: 'zenity', args: ['--file-selection', '--title=Select file'] };
-  return null;
-}
 
 // Whether a path the form names is a file, for the checks before Run; relative paths are taken from
 // the folder openFPGALoader runs in.
@@ -354,9 +337,13 @@ app.get('/api/file', (req, res) => {
   }
 });
 
-app.post('/api/browse', (_req, res) => {
-  const command = browseCommand();
-  if (!command) return res.status(501).json({ error: 'Native file browsing is not supported on this platform.' });
+// Body: { save, name }. save asks for a file to write (Read flash); name starts the dialog at the field's path,
+// relative paths taken from the folder openFPGALoader runs in.
+app.post('/api/browse', (req, res) => {
+  const save = Boolean(req.body?.save);
+  const typed = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+  const command = browseCommand({ save, name: typed ? path.resolve(repoRoot, typed) : '' });
+  if (!command) return res.status(501).json({ error: 'No file dialog here: on Linux install zenity or kdialog, or type the path.' });
   execFile(command.executable, command.args, { timeout: 120000, windowsHide: true, maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {
     if (error) {
       if (process.platform === 'win32') return res.status(500).json({ error: stderr.trim() || error.message });
