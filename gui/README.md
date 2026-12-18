@@ -17,8 +17,11 @@ A professional TypeScript GUI for `openFPGALoader`. It provides a local browser-
 ## First load
 
 The Program page goes in three steps: the programmer (Find connected programmers lists the USB
-probes; each offers the boards of its maker as one click, and the cable profile named after its maker
-is chosen), the bitstream (its size and date are shown, a missing file is flagged, recently loaded
+probes, picks the likely cable profile of each and asks each one which FPGA it sees with
+`--detect`, a read-only JTAG IDCODE scan; when one programmer answers, the form gets its cable or
+board, its serial (else bus:device) and the chain index, and `--fpga-part` when the boards with that
+FPGA agree on one; the probe's card then offers only the boards that carry the detected FPGA), the
+bitstream (its size and date are shown, a missing file is flagged, recently loaded
 files are offered while typing) and the operation. The Run button names what it does (Load into
 SRAM, Write to flash, Read flash to file), stays off with the reason above the page while something
 is missing, asks before anything that writes non-volatile memory, and runs on Ctrl+Enter. The line

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { buildOpenFpgaArgs, quoteCommand } from '../shared/command';
+import { parseBoardList, planAutofill } from '../shared/autofill';
 import { defaultOperationForm, type CatalogKind, type DetectedFpga, type HealthResponse, type JobEvent, type JobStatus, type JobSummary, type OperationForm, type ProgramMode, type ProgrammerDetectResponse, type ProgrammerScanResponse, type ScannedProgrammer } from '../shared/types';
 
 type Tab = 'program' | 'hardware' | 'flash' | 'diagnostics' | 'xvc' | 'catalogs' | 'settings';
@@ -207,6 +208,8 @@ export default function App() {
   const [programmerCableChoices, setProgrammerCableChoices] = useState<Record<string, string>>({});
   const [fpgaDetections, setFpgaDetections] = useState<Record<string, ProgrammerDetectResponse>>({});
   const [detectingProgrammers, setDetectingProgrammers] = useState<Record<string, boolean>>({});
+  // Boards that carry the FPGA each programmer reported (from the last scan's detect).
+  const [detectedBoards, setDetectedBoards] = useState<Record<string, string[]>>({});
   const [commandLog, setCommandLog] = useState<CommandLogEntry[]>([]);
   const [jobsPanelWidth, setJobsPanelWidth] = useState(() => storedPanelWidth('ofl-jobs-panel-width', 188));
   const [commandLogWidth, setCommandLogWidth] = useState(() => storedPanelWidth('ofl-command-log-width', 250));
@@ -443,7 +446,8 @@ export default function App() {
         if (guess) defaults[key] = guess;
       }
       setProgrammerCableChoices(current => ({ ...defaults, ...current }));
-      setNotice(result.programmers.length === 0 ? 'No USB programmers were detected.' : `Detected ${result.programmers.length} USB programmer device${result.programmers.length === 1 ? '' : 's'}.`);
+      setNotice(result.programmers.length === 0 ? 'No USB programmers were detected.' : `Detected ${result.programmers.length} USB programmer device${result.programmers.length === 1 ? '' : 's'}; reading their JTAG chains…`);
+      if (result.programmers.length && health?.available) await detectAndFill(result.programmers, { ...defaults, ...programmerCableChoices });
     } catch (error) {
       setNotice(error instanceof Error ? error.message : String(error));
     } finally {
@@ -451,7 +455,33 @@ export default function App() {
     }
   }
 
+  /**
+   * Ask every programmer with a likely cable which FPGA it sees (openFPGALoader --detect: a JTAG IDCODE scan,
+   * nothing is written), then fill the form when one programmer answers: cable or board, serial, chain index.
+   */
+  async function detectAndFill(programmers: ScannedProgrammer[], cables: Record<string, string>) {
+    const detections: Record<string, ProgrammerDetectResponse> = {};
+    for (const programmer of programmers) {
+      const key = programmerKey(programmer);
+      const cable = cables[key];
+      if (!cable) continue;
+      const result = await runDetect(programmer, cable);
+      if (result) detections[key] = result;
+    }
+    let boardsOutput = catalogs.boards?.output ?? '';
+    if (!boardsOutput) {
+      try { boardsOutput = (await api<{ output: string }>('/api/catalog/boards')).output; } catch { /* boards stay unknown */ }
+      if (boardsOutput) setCatalogs(current => ({ ...current, boards: { output: boardsOutput, loading: false } }));
+    }
+    const plan = planAutofill(programmers, cables, detections, parseBoardList(boardsOutput));
+    setDetectedBoards(plan.boardsByProgrammer);
+    if (plan.patch) patch(plan.patch);
+    setNotice(plan.message);
+  }
+
   function boardChoices(programmer: ScannedProgrammer): string[] {
+    const detected = detectedBoards[programmerKey(programmer)];
+    if (detected && detected.length) return detected;
     const maker = `${programmer.manufacturer} ${programmer.product}`;
     const stems = makerBoards.filter(([who]) => who.test(maker)).map(([, stem]) => stem);
     return boardNames.filter(name => stems.some(stem => stem.test(name))).slice(0, 12);
@@ -483,9 +513,16 @@ export default function App() {
       setNotice('Choose a cable profile for the programmer first.');
       return;
     }
+    setNotice('');
+    const result = await runDetect(programmer, cable);
+    if (result && result.code !== 0) setNotice(result.errorOutput.trim() || result.output.trim() || 'FPGA detection failed.');
+  }
+
+  /** openFPGALoader --detect on one programmer; the result is kept for its card. */
+  async function runDetect(programmer: ScannedProgrammer, cable: string): Promise<ProgrammerDetectResponse | undefined> {
+    const key = programmerKey(programmer);
     const useSerial = usableSerial(programmer.serial);
     setDetectingProgrammers(current => ({ ...current, [key]: true }));
-    setNotice('');
     try {
       const result = await api<ProgrammerDetectResponse>('/api/programmers/detect', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -497,9 +534,10 @@ export default function App() {
       });
       appendCommandLog('FPGA detect', formatCommand(result.command));
       setFpgaDetections(current => ({ ...current, [key]: result }));
-      if (result.code !== 0) setNotice(result.errorOutput.trim() || result.output.trim() || 'FPGA detection failed.');
+      return result;
     } catch (error) {
       setNotice(error instanceof Error ? error.message : String(error));
+      return undefined;
     } finally {
       setDetectingProgrammers(current => ({ ...current, [key]: false }));
     }
@@ -562,7 +600,7 @@ export default function App() {
       </div>
       {programmer.openError && <div className="programmer-error">Open failed: {programmer.openError}</div>}
       {programmer.matchingCables.length === 0 ? <div className="empty-inline">openFPGALoader has no cable profile for {programmer.vidPid}; this probe is for other tools (OpenOCD, vendor software).</div> : <>
-      {boardChoices(programmer).length > 0 && <div className="board-choices"><span>Board on this probe?</span>
+      {boardChoices(programmer).length > 0 && <div className="board-choices"><span>{detectedBoards[key]?.length ? 'Boards with the detected FPGA:' : 'Board on this probe?'}</span>
         {boardChoices(programmer).map(board => <button key={board} className={form.board === board ? 'chip active' : 'chip'} onClick={() => {
           const useSerial = usableSerial(programmer.serial);
           patch({ board, cable: '', usbSerialNum: useSerial ? programmer.serial : '', busdevNum: useSerial ? '' : busdevSelector(programmer) });
