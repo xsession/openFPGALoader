@@ -563,6 +563,9 @@ XilinxPlatformCableUSB::XilinxPlatformCableUSB(const uint16_t vid,
 				" to initialize cable logic");
 			if (fx2->reload_firmware(xlp_firmware,
 					XPCU_INITIALIZED_VID, XPCU_INITIALIZED_PID)) {
+				/* The XLP image configures the cable CPLD during boot;
+				 * give it a moment before bulk transfers are armed. */
+				std::this_thread::sleep_for(std::chrono::milliseconds(500));
 				configureXpcuUsbInterface(fx2.get());
 				waitForXpcuControlReady(fx2.get());
 				fx2_firmware_version = displayCableVersion(&cpld_version);

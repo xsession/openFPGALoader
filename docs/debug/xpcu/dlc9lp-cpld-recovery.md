@@ -105,6 +105,35 @@ The `XP2_FIRMWARE` variable repurposes the second-stage upgrade slot;
 `auto_upgrade` performs the same `reload_firmware` on the running
 device.
 
+## Firmware family mismatch: DLC9LP presents `03fd:0013`
+
+The DLC9LP is an *embedded-family* cable (FX2 + small CPLD + I2C EEPROM,
+no internal FPGA). Its correct firmware pair is `xusb_emb.hex` (`0404`)
+→ `xusb_xlp.hex` (`0517`) — the pair verified in
+`technical-reproduction.md` ("proper `0404`/`0517` pair").
+
+However this unit cold-enumerates as `03fd:0013` — the same PID as a
+genuine Platform Cable USB II / DLC10 — so the default cable selection
+runs the **XP2 chain** (`xusb_xp2_loader.hex` → `xusb_xp2.hex` `0961`).
+XP2 firmware is built for the DLC10's internal FPGA overlay; on the
+DLC9LP it leaves the CPLD at `0xfffe`, and even after the XLP recovery
+reload the cable can remain in a degraded state (bulk endpoints wedge
+right after prime, or TDO returns garbage).
+
+`xpcu-dlc9lp.bat` therefore forces the embedded pair regardless of the
+PID the cable presents:
+
+```bat
+set "OPENFPGALOADER_XUSB_FIRMWARE=...\xusb_emb.hex"
+set "OPENFPGALOADER_XUSB_XP2_FIRMWARE=...\xusb_xlp.hex"
+```
+
+`XUSB_FIRMWARE` overrides the stage-1 image for any cold PID;
+`XP2_FIRMWARE` fills the `0013` upgrade slot with XLP, producing the
+`0404 → 0517` sequence through either entry path. The script also
+scans `--scan-usb` first and selects `xilinxPlatformCableUsb_initialized`
+(`0008`), `_alt` (`000d`) or the default (`0013`) to match the live PID.
+
 ## Verified result
 
 ```powershell
@@ -170,8 +199,8 @@ Two consequences:
   user environment of processes started after the change.
 
 For a double-clickable entry point use `xpcu-dlc9lp.bat` — it sets all
-three variables for the single invocation and forwards every argument
-to `openFPGALoader.exe -c xilinxPlatformCableUsb`.
+variables, forces the `0404 → 0517` firmware pair, auto-detects the live
+USB PID, and forwards every argument to `openFPGALoader.exe -c <cable>`.
 
 ## References
 
