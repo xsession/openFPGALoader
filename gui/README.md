@@ -151,7 +151,9 @@ For reliable operation, set an absolute path in **Settings** after building open
 
 ## Notes
 
-- Browse buttons open the operating-system file picker and insert the selected local path directly. Upload buttons copy the selected file into the backend upload directory and insert that server-local path instead.
+- Browse buttons open the operating-system file picker on the computer the backend runs on (`POST /api/browse`) and insert the selected local path directly. Upload buttons copy the selected file into the backend upload directory and insert that server-local path instead.
+- The dialog starts at the path already in the field (relative paths from the folder openFPGALoader runs in). In **Read flash to file** mode the bitstream field is the output: Browse opens a **Save** dialog, where a new file name may be typed and an existing file is only replaced after a confirmation.
+- The picker is PowerShell's file dialog on Windows, `osascript` on macOS, and `zenity` (GNOME and most desktops) or else `kdialog` (KDE) on Linux and the BSDs. Without either, Browse says so and the path is typed instead. `npm test` runs `tests/path-fields.test.ts`, which checks the dialog commands and that every path field has a Browse button.
 - Manual paths may also be typed directly. In browser mode, relative paths are interpreted from the repository root. In desktop mode, relative paths are interpreted from the user home directory unless `OFL_REPO_ROOT` is set.
 - Flash writes, protection changes, and bulk erase operations can permanently modify target memory. Always review the generated command before running.
 
