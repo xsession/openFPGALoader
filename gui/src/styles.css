@@ -612,3 +612,8 @@ details.more[open] > summary { margin-bottom: 8px; }
 .context-menu button:disabled { opacity: .45; cursor: default; }
 .context-menu button.danger { color: var(--red); }
 .context-menu kbd { color: var(--muted); font: inherit; opacity: .8; }
+
+.image-info { display: grid; grid-template-columns: max-content 1fr; gap: 3px 14px; margin: 10px 0 0; font-size: 12px; }
+.image-info dt { color: var(--muted); } .image-info dd { margin: 0; overflow-wrap: anywhere; }
+.image-wrong { color: var(--red); font-weight: 600; } .image-right { color: var(--green); }
+.diagnosis { margin: 0; padding-left: 18px; line-height: 1.6; }

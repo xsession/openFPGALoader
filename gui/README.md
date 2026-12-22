@@ -45,6 +45,17 @@ The operation model exposes the current openFPGALoader feature surface, includin
 - Quiet, verbose, verbose-level, and terminal-progress controls
 - Built-in `--help` and `--version` utility execution
 
+## Image check and start-up doctor
+
+The Program page reads the chosen file and shows its part, design, date, IDCODE, encryption, compression and SHA-256
+(Xilinx `.bit`, `.bin` and `.mcs`, Lattice ECP5 `.bit`, Gowin `.fs`). When step 1 has found a chip and the image was
+built for another one, Run is blocked.
+
+**Diagnostics → Why did it not start?** reads the status register of a Xilinx 7-series FPGA and explains why DONE is
+low. The same explanation appears after a failed load.
+
+Jobs are kept in `jobs/` and are still listed after a restart.
+
 ## Quick start
 
 ```sh

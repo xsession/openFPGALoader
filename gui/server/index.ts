@@ -5,10 +5,12 @@ import { spawn, execFile, type ChildProcessWithoutNullStreams } from 'node:child
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { Response } from 'express';
 import { buildOpenFpgaArgs, quoteCommand } from '../shared/command.js';
+import { readImage, type ImageInfo } from '../shared/imageInfo.js';
 import { browseCommand } from './browse.js';
+import { JobStore } from './jobStore.js';
 import { defaultOperationForm, type CatalogKind, type DetectedFpga, type HealthResponse, type JobEvent, type JobStatus, type JobSummary, type OperationForm, type ProgrammerDetectResponse, type ProgrammerScanResponse, type ScannedProgrammer } from '../shared/types.js';
 
 const moduleDir = path.dirname(fileURLToPath(import.meta.url));
@@ -27,7 +29,8 @@ mkdirSync(uploadDir, { recursive: true });
 interface ServerConfig { executablePath?: string }
 interface Job extends JobSummary { events: JobEvent[]; listeners: Set<Response>; process?: ChildProcessWithoutNullStreams }
 
-const jobs = new Map<string, Job>();
+const store = new JobStore(path.join(dataRoot, 'jobs'));
+const jobs = new Map<string, Job>(store.load().map(job => [job.id, { ...job, listeners: new Set<Response>() }]));
 const app = express();
 const upload = multer({
   storage: multer.diskStorage({
@@ -157,6 +160,7 @@ function pushEvent(job: Job, type: JobEvent['type'], data: string) {
 function setStatus(job: Job, status: JobStatus, extra: Partial<Job> = {}) {
   Object.assign(job, extra, { status });
   pushEvent(job, 'status', status);
+  store.save(job);
 }
 function normalizeForm(input: Partial<OperationForm> | undefined): OperationForm {
   return { ...defaultOperationForm, ...(input ?? {}), miscDevices: Array.isArray(input?.miscDevices) ? input!.miscDevices : [] };
@@ -325,13 +329,26 @@ app.post('/api/programmers/detect', async (req, res) => {
 
 // Whether a path the form names is a file, for the checks before Run; relative paths are taken from
 // the folder openFPGALoader runs in.
+let lastImage: { key: string; image: ImageInfo; sha256: string } | undefined;
+function inspectImage(file: string, info: { size: number; mtimeMs: number }) {
+  if (info.size > 256 * 1024 * 1024) return undefined;
+  const key = `${file}|${info.size}|${info.mtimeMs}`;
+  if (lastImage?.key !== key) {
+    const bytes = readFileSync(file);
+    lastImage = { key, image: readImage(bytes, file), sha256: createHash('sha256').update(bytes).digest('hex') };
+  }
+  return lastImage;
+}
+
 app.get('/api/file', (req, res) => {
   const wanted = String(req.query.path ?? '').trim();
   if (!wanted) return res.json({ exists: false });
   const resolved = path.resolve(repoRoot, wanted);
   try {
     const info = statSync(resolved);
-    res.json({ exists: info.isFile(), directory: info.isDirectory(), size: info.size, modified: info.mtime.toISOString(), path: resolved });
+    const inside = info.isFile() ? inspectImage(resolved, info) : undefined;
+    res.json({ exists: info.isFile(), directory: info.isDirectory(), size: info.size, modified: info.mtime.toISOString(), path: resolved,
+      image: inside?.image, sha256: inside?.sha256 });
   } catch {
     res.json({ exists: false, path: resolved });
   }

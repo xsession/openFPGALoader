@@ -1,9 +1,11 @@
 import { askSure } from './askSure';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { buildOpenFpgaArgs, quoteCommand } from '../shared/command';
 import { parseBoardList, planAutofill } from '../shared/autofill';
 import { copyItem, openMenu } from './contextMenu';
+import { compareWithChip, type ImageInfo } from '../shared/imageInfo';
+import { diagnose, statusWord } from '../shared/startupDoctor';
 import { defaultOperationForm, type CatalogKind, type DetectedFpga, type HealthResponse, type JobEvent, type JobStatus, type JobSummary, type OperationForm, type ProgramMode, type ProgrammerDetectResponse, type ProgrammerScanResponse, type ScannedProgrammer } from '../shared/types';
 
 type Tab = 'program' | 'hardware' | 'flash' | 'diagnostics' | 'xvc' | 'catalogs' | 'settings';
@@ -111,7 +113,7 @@ function Field({ label, hint, children, wide }: { label: string; hint?: string; 
   </label>;
 }
 
-type FileInfo = { exists: boolean; directory?: boolean; size?: number; modified?: string; path?: string };
+type FileInfo = { exists: boolean; directory?: boolean; size?: number; modified?: string; path?: string; image?: ImageInfo; sha256?: string; };
 
 function describeSize(bytes: number): string {
   return bytes >= 1 << 20 ? `${(bytes / (1 << 20)).toFixed(1)} MiB` : bytes >= 1024 ? `${(bytes / 1024).toFixed(0)} KiB` : `${bytes} bytes`;
@@ -322,6 +324,10 @@ export default function App() {
   if (form.board && boardNames.length > 0 && !boardNames.includes(form.board)) blockers.push(`"${form.board}" is not a board this openFPGALoader knows.`);
   if (form.cable && cableNames.length > 0 && !cableNames.includes(form.cable)) blockers.push(`"${form.cable}" is not a cable this openFPGALoader knows.`);
   if (!form.board && !form.cable && diagnosticsOn.length === 0) warnings.push('No board or cable chosen: openFPGALoader uses its default cable. Step 1 can find what is connected.');
+  const image = form.programMode !== 'dump-flash' && fileInfo?.exists ? fileInfo.image : undefined;
+  const chipsFound = Object.values(fpgaDetections).flatMap(result => result.devices);
+  const fit = image && image.format !== 'not recognised' ? compareWithChip(image, chipsFound) : undefined;
+  if (diagnosticsOn.length === 0 && fit?.fits === false) blockers.push(fit.text);
   const persistent = (diagnosticsOn.length === 0 && form.programMode === 'write-flash') || form.bulkErase || form.unprotectFlash || Boolean(form.protectFlash.trim());
   const runLabel = diagnosticsOn.length ? 'Run diagnostics' : runLabels[form.programMode];
 
@@ -341,6 +347,11 @@ export default function App() {
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
   });
+
+  // The status register, from "Why did it not start?" or from the loader itself after a failed load.
+  const jobText = useMemo(() => events.filter(event => event.type === 'stdout' || event.type === 'stderr').map(event => event.data).join(''), [events]);
+  const status = /CRC Error/.test(jobText) ? statusWord(jobText) : null;
+  const diagnosis = status === null ? undefined : diagnose(status);
 
   // The outcome of the job in view, in one line.
   const lastLine = [...events].reverse().map(event => event.type === 'stdout' || event.type === 'stderr' || event.type === 'error'
@@ -697,6 +708,17 @@ export default function App() {
             {FileInput({ value: form.bitstream, target: "bitstream", list: "ofl-recent", label: form.programMode === 'dump-flash' ? 'Output file' : 'Bitstream file', bad: Boolean(form.bitstream.trim() && fileInfo && !fileInfo.exists && form.programMode !== 'dump-flash'), hint: !form.bitstream.trim() ? (recent.length ? 'Recently loaded files are offered while typing.' : '.bit, .bin, .fs, .svf, .jed, .mcs …')
                 : fileInfo?.exists ? `${describeSize(fileInfo.size ?? 0)}, changed ${new Date(fileInfo.modified ?? '').toLocaleString()}`
                 : fileInfo ? (form.programMode === 'dump-flash' ? 'A new file will be written.' : 'No such file.') : '' })}
+            {image && <dl className="image-info" aria-label="What the image says">
+              <dt>Format</dt><dd>{image.format}{image.compressed ? ', compressed' : ''}</dd>
+              {image.part && <><dt>Built for</dt><dd><b>{image.part}</b></dd></>}
+              {image.design && <><dt>Design</dt><dd>{image.design}</dd></>}
+              {image.built && <><dt>Built on</dt><dd>{image.built}</dd></>}
+              {image.idcode !== undefined && <><dt>IDCODE</dt><dd><code>0x{image.idcode.toString(16).padStart(8, '0')}</code></dd></>}
+              {image.encrypted && <><dt>Encrypted</dt><dd>Yes: the chip needs the matching key. For 7-series this hides nothing from someone who can reach its configuration port.</dd></>}
+              {fit && <><dt>Fits the board</dt><dd className={fit.fits === false ? 'image-wrong' : fit.fits ? 'image-right' : ''}>{fit.text}</dd></>}
+              {image.notes.map(note => <Fragment key={note}><dt /><dd>{note}</dd></Fragment>)}
+              {fileInfo?.sha256 && <><dt>SHA-256</dt><dd><code>{fileInfo.sha256}</code></dd></>}
+            </dl>}
             <details className="more">
               <summary>More file options</summary>
               <div className="form-grid two">
@@ -815,11 +837,13 @@ export default function App() {
               <TextField label="Status register" value={form.readRegister} onChange={readRegister => patch({ readRegister })} placeholder="Register name / command" hint="Xilinx FPGA only" />
             </div>
           </Card>
+          {diagnosis && <Card title={diagnosis.headline} eyebrow="Start-up of the job in view"><ul className="diagnosis">{diagnosis.points.map(point => <li key={point}>{point}</li>)}</ul></Card>}
           <Card title="One-click diagnostics" eyebrow="Presets">
             <div className="preset-grid">
               <button onClick={() => startJob({ scanUsb: true, bitstream: '', detect: false })}><strong>Scan USB</strong><span>List connected probes</span></button>
               <button onClick={() => startJob({ detect: true, bitstream: '', scanUsb: false })}><strong>Detect FPGA</strong><span>Scan the JTAG chain</span></button>
               <button onClick={() => startJob({ detect: true, programMode: 'write-flash', bitstream: '', scanUsb: false })}><strong>Detect flash</strong><span>Identify connected memory</span></button>
+              <button onClick={() => { setConsoleOpen(true); startJob({ readRegister: 'STAT', bitstream: '', detect: false, scanUsb: false, readDna: false, readXadc: false }); }}><strong>Why did it not start?</strong><span>Xilinx 7-series: explains why DONE is low</span></button>
             </div>
           </Card>
         </>}
