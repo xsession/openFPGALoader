@@ -137,7 +137,9 @@ const query = new URLSearchParams(window.location.search);
 // Inside another application's frame the brand block is dropped: the host already says what this is.
 const embedded = query.get('embed') === '1' || window.self !== window.top;
 
-/** The last form of this browser, with what a link names on top: `?part=`, `?board=`, `?cable=`, `?mode=`. */
+/** The last form of this browser, with what a link names on top: `?file=`, `?part=`, `?board=`, `?cable=`, `?mode=`.
+ *  A link with a file begins a new job: the last job's board, part and mode are not the file's (and in the mode that
+ *  reads the flash back, the file would be written over). */
 function initialForm(): OperationForm {
   let form = defaultOperationForm;
   try {
@@ -145,11 +147,13 @@ function initialForm(): OperationForm {
     if (stored && typeof stored === 'object') form = { ...defaultOperationForm, ...stored };
   } catch { /* a damaged entry is ignored */ }
   const named: Partial<OperationForm> = {};
+  const file = query.get('file');
+  if (file) Object.assign(named, { bitstream: file, board: '', fpgaPart: '', programMode: 'write-sram' });
   if (query.get('part')) named.fpgaPart = query.get('part') as string;
   if (query.get('board')) named.board = query.get('board') as string;
   if (query.get('cable')) named.cable = query.get('cable') as string;
   const mode = query.get('mode');
-  if (mode === 'write-sram' || mode === 'write-flash' || mode === 'dump-flash' || mode === 'auto') named.programMode = mode;
+  if (mode === 'write-sram' || mode === 'write-flash' || (mode === 'dump-flash' && !file) || mode === 'auto') named.programMode = mode;
   return { ...form, ...named };
 }
 

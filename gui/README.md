@@ -162,4 +162,4 @@ For reliable operation, set an absolute path in **Settings** after building open
 
 ## Embedding and links
 
-`OFL_EMBED_ORIGINS` lists the loopback origins that may show the page in a frame; without it `X-Frame-Options: DENY` stays. Links: `?part=`, `?board=`, `?cable=`, `?mode=`, `?tab=`, `?embed=1` (no brand block). The operation form is kept in the browser between visits.
+`OFL_EMBED_ORIGINS` lists the loopback origins that may show the page in a frame; without it `X-Frame-Options: DENY` stays. Links: `?file=` (the bitstream; clears the kept board and part and selects Load into SRAM), `?part=`, `?board=`, `?cable=`, `?mode=`, `?tab=`, `?embed=1` (no brand block). The operation form is kept in the browser between visits.
