@@ -1,7 +1,9 @@
+import { askSure } from './askSure';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { buildOpenFpgaArgs, quoteCommand } from '../shared/command';
 import { parseBoardList, planAutofill } from '../shared/autofill';
+import { copyItem, openMenu } from './contextMenu';
 import { defaultOperationForm, type CatalogKind, type DetectedFpga, type HealthResponse, type JobEvent, type JobStatus, type JobSummary, type OperationForm, type ProgramMode, type ProgrammerDetectResponse, type ProgrammerScanResponse, type ScannedProgrammer } from '../shared/types';
 
 type Tab = 'program' | 'hardware' | 'flash' | 'diagnostics' | 'xvc' | 'catalogs' | 'settings';
@@ -319,9 +321,9 @@ export default function App() {
   const persistent = (diagnosticsOn.length === 0 && form.programMode === 'write-flash') || form.bulkErase || form.unprotectFlash || Boolean(form.protectFlash.trim());
   const runLabel = diagnosticsOn.length ? 'Run diagnostics' : runLabels[form.programMode];
 
-  function runFromForm() {
+  async function runFromForm() {
     if (blockers.length) { setNotice(blockers[0]); return; }
-    if (persistent && !window.confirm(`This writes the board's non-volatile memory; it stays after power-off.\n\n${commandPreview}\n\nContinue?`)) return;
+    if (persistent && !await askSure(`This writes the board's non-volatile memory; it stays after power-off.\n\n${commandPreview}\n\nContinue?`, 'Write', true)) return;
     if (form.bitstream.trim() && form.programMode !== 'dump-flash') {
       const next = [form.bitstream.trim(), ...recent.filter(item => item !== form.bitstream.trim())].slice(0, 8);
       setRecent(next);
@@ -585,7 +587,16 @@ export default function App() {
     const detection = fpgaDetections[key];
     const onThis = usableSerial(programmer.serial) ? form.usbSerialNum === programmer.serial : form.busdevNum === busdevSelector(programmer);
     const selected = onThis && ((cableChoice !== '' && form.cable === cableChoice) || (form.board !== '' && !form.cable));
-    return <article key={key} className={selected ? 'programmer-card selected' : 'programmer-card'}>
+    return <article key={key} className={selected ? 'programmer-card selected' : 'programmer-card'} onContextMenu={event => openMenu(event, [
+      programmer.product || programmer.vidPid,
+      { label: selected ? 'In use' : 'Use this programmer', off: !cableChoice || selected, run: () => selectProgrammer(programmer) },
+      { label: 'Detect FPGAs', off: !cableChoice || detectingProgrammers[key] || !health?.available, run: () => detectFpgaChain(programmer) },
+      { label: 'Look for programmers again', off: programmerScanning || !health?.available, run: scanProgrammers },
+      null,
+      copyItem('Copy serial number', usableSerial(programmer.serial) ? programmer.serial : ''),
+      copyItem('Copy bus/device', busdevSelector(programmer) || ''),
+      copyItem('Copy VID:PID', programmer.vidPid),
+    ])}>
       <div className="programmer-heading">
         <div>
           <strong>{programmer.product || 'Unknown USB programmer'}</strong>
@@ -642,7 +653,7 @@ export default function App() {
         <div><div className="eyebrow">{tabs.find(tab => tab.id === activeTab)?.detail}</div><h1>{tabs.find(tab => tab.id === activeTab)?.label}</h1></div>
         <div className="top-actions">
           {runningJob && <button className="button danger" onClick={stopSelectedJob}>Stop</button>}
-          <button className="button ghost" onClick={() => { if (window.confirm('Clear every field of the form?')) setForm(defaultOperationForm); }}>Clear form</button>
+          <button className="button ghost" onClick={async () => { if (await askSure('Clear every field of the form?', 'Clear')) setForm(defaultOperationForm); }}>Clear form</button>
           <button className={persistent ? 'button primary persistent' : 'button primary'} disabled={blockers.length > 0 || Boolean(runningJob)}
             title={blockers[0] ?? `${commandPreview}  (Ctrl+Enter)`} onClick={runFromForm}>{runningJob ? 'Running…' : runLabel}</button>
         </div>
@@ -831,7 +842,10 @@ export default function App() {
             <input className="catalog-filter" type="search" value={catalogFilter} spellCheck={false} placeholder="Filter lines, for example xc7a or winbond" aria-label="Filter the catalog" onChange={event => setCatalogFilter(event.target.value)} /></div>
           {catalogs[catalogKind]?.loading ? <div className="empty-state">Loading {catalogLabels[catalogKind]}…</div> :
             catalogs[catalogKind]?.error ? <div className="empty-state error">{catalogs[catalogKind]?.error}</div> :
-              <pre className="catalog-output">{shownCatalog || `Select refresh to query openFPGALoader --list-${catalogKind === 'fpga' ? 'fpga' : catalogKind}.`}</pre>}
+              <pre className="catalog-output" onContextMenu={event => {
+                const chosen = window.getSelection()?.toString().trim() ?? '';
+                openMenu(event, [copyItem('Copy the selected text', chosen), copyItem('Copy the list shown', shownCatalog), { label: 'Filter by the selected text', off: !chosen, run: () => setCatalogFilter(chosen) }]);
+              }}>{shownCatalog || `Select refresh to query openFPGALoader --list-${catalogKind === 'fpga' ? 'fpga' : catalogKind}.`}</pre>}
         </Card>}
 
         {activeTab === 'settings' && <>
@@ -876,13 +890,22 @@ export default function App() {
           <div className="command-log">
             <div className="panel-title">Commands sent</div>
             {commandLog.length === 0 && <div className="empty-jobs">No commands executed yet</div>}
-            {[...commandLog].reverse().map((entry, index) => <div key={`${entry.at}-${index}`} className="command-log-entry">
+            {[...commandLog].reverse().map((entry, index) => <div key={`${entry.at}-${index}`} className="command-log-entry" onContextMenu={event => openMenu(event, [
+              copyItem('Copy the command', entry.command),
+              copyItem('Copy all commands', commandLog.map(item => item.command).join('\n')),
+            ])}>
               <span>{entry.at} · {entry.label}</span>
               <code>{entry.command}</code>
             </div>)}
           </div>
           <PanelResizer label="Resize commands panel" onDelta={delta => setCommandLogWidth(width => clampPanelWidth(width + delta))} />
-          <pre ref={consoleRef} className="console">{outputText || 'Console output will appear here. Upload files or enter paths, configure an operation, then choose Run operation.'}</pre>
+          <pre ref={consoleRef} className="console" onContextMenu={event => openMenu(event, [
+            copyItem('Copy the selected text', window.getSelection()?.toString() ?? ''),
+            copyItem('Copy the output', outputText),
+            copyItem('Copy the command', commandPreview),
+            null,
+            { label: 'Collapse the console', run: () => setConsoleOpen(false) },
+          ])}>{outputText || 'Console output will appear here. Upload files or enter paths, configure an operation, then choose Run operation.'}</pre>
         </div>}
       </section>
     </main>
