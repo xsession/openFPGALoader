@@ -53,6 +53,8 @@ nav:
       - Quick start: guide/quickstart.md
       - Usage tutorial: guide/usage.md
       - GUI app: guide/gui.md
+      - GUI first steps: guide/gui-first-steps.md
+      - GUI reference: guide/gui-reference.md
       - Advanced usage: guide/advanced-usage.md
       - CLI reference: guide/cli-reference.md
       - Troubleshooting: guide/troubleshooting.md

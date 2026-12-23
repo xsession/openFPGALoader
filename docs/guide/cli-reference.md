@@ -52,7 +52,7 @@ built-in behavior. Workflow examples: [usage tutorial](usage.md); internals:
 | Option | Description |
 |---|---|
 | `--dfu` | USB DFU mode; `--altsetting` picks the interface |
-| `--xvc` | XVC client; `--ip`/`--port` address the endpoint |
+| `--xvc` | run as an XVC server on `--port` (default 3721), driving the selected cable; the XVC client is the cable `-c xvc-client` with `--ip`/`--port` |
 | `--spi` | direct SPI mode (FTDI serial) |
 | `--pins` | JTAG `TDI:TDO:TCK:TMS` or SPI `MOSI:MISO:SCK:CS[:HOLDN:WPN]` |
 | `--ip` | XVC / remote-bitbang host |

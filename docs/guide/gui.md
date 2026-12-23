@@ -12,6 +12,10 @@ flowchart LR
     exe --> hw["cable → FPGA / flash"]
 ```
 
+New here? Follow [GUI first steps](gui-first-steps.md). Every page, link
+parameter, environment variable and API route is listed in the
+[GUI reference](gui-reference.md).
+
 ## Get it
 
 - **Windows / Linux installers and portable builds** ship in the
@@ -31,6 +35,12 @@ npm run desktop    # Electron window (downloads Electron on first run)
 
 On Windows, `start-gui.bat` at the repository root launches the packaged
 build when present, else builds and starts the dev app.
+
+From source you need Node.js 20 or newer. `npm run dev` serves the page at
+`http://127.0.0.1:5173`; the backend listens on `127.0.0.1:8787` (set
+`PORT` to change it). `gui/starter.sh` and `gui/starter.bat` install,
+build and launch in one step; `--browser` opens the page in a browser
+instead of an Electron window, and `--check` only verifies the set-up.
 
 ## What it does
 

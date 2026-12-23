@@ -71,3 +71,7 @@ chip by JEDEC ID, unprotect, erase, program, verify.
 
 [github.com/xsession/openFPGALoader](https://github.com/xsession/openFPGALoader) ·
 [#openFPGALoader on libera.chat](https://web.libera.chat/#openFPGALoader)
+
+## Licence
+
+openFPGALoader is released under the Apache License 2.0.
