@@ -16,7 +16,7 @@ A professional TypeScript GUI for `openFPGALoader`. It provides a local browser-
 
 ## First load
 
-The Program page goes in three steps: the programmer (Find connected programmers lists the USB
+The Program page goes in three steps: the programmer (Find connected lists the USB
 probes, picks the likely cable profile of each and asks each one which FPGA it sees with
 `--detect`, a read-only JTAG IDCODE scan; when one programmer answers, the form gets its cable or
 board, its serial (else bus:device) and the chain index, and `--fpga-part` when the boards with that
