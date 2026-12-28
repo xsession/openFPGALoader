@@ -33,6 +33,8 @@ page.
 
 ### Program
 
+![The Program page: programmer, bitstream, operation, and the command below them](images/program.png)
+
 Three steps on one page.
 
 1. **Programmer.** **Find connected** lists the USB probes
@@ -56,6 +58,8 @@ Three steps on one page.
 
 ### Hardware
 
+![The Hardware page](images/hardware.png)
+
 How the cable is reached. **Transport** switches DFU mode, SPI mode and
 the read edge, and holds the IP address, port and pin mapping.
 **Probe selector** picks one probe by vendor ID, product ID, cable index,
@@ -64,6 +68,8 @@ a spiOverJtag bridge bitstream, probe firmware, and extra non-FPGA devices
 in the JTAG chain (one per line: `hex_idcode,irlen,name`).
 
 ### Flash
+
+![The Flash page](images/flash.png)
 
 Options for non-volatile memory. **Flash geometry** holds the target
 flash (primary, secondary, both), the dump format (Intel HEX or raw
@@ -76,6 +82,8 @@ binary), quad mode, external flash type, flash sector and read size.
     survives power-off. Read the generated command before you run it.
 
 ### Diagnostics
+
+![The Diagnostics page](images/diagnostics.png)
 
 Looks at the hardware without loading a design.
 
@@ -94,12 +102,16 @@ and so on. The same explanation appears after a failed load.
 
 ### XVC + MCU
 
+![The XVC + MCU page](images/xvc-mcu.png)
+
 **Start XVC server** runs openFPGALoader as a Xilinx Virtual Cable server
 on the given IP address and port (default `3721`).
 **Microcontroller integration** holds the MCU firmware file, the Gowin
 user flash file and **Connect JTAG to MCU**.
 
 ### Catalogs
+
+![The catalogs of boards, cables, FPGAs and flash chips](images/catalogs.png)
 
 Shows what your executable supports: **Boards**, **Cables**, **FPGAs**
 and **SPI flash**, read live with `--list-boards`, `--list-cables`,
