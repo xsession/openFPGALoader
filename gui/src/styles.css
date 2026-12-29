@@ -31,15 +31,13 @@ i { font-style: normal; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* One bar, one line of state, the page's cards side by side, and the output in what is left of the height. */
-.app-shell { display: flex; flex-direction: column; height: 100vh; min-width: 0; overflow: hidden; background: var(--bg); }
+.app-shell { display: flex; height: 100vh; min-width: 0; overflow: hidden; background: var(--bg); }
+.app-page { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 main { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
 
 .topbar { flex: none; display: flex; align-items: center; gap: 4px 12px; padding: 0 10px; min-height: 38px; border-bottom: 1px solid var(--line-strong); background: #0d1217; }
 .brand { font-size: 13px; white-space: nowrap; }
-nav { display: flex; align-self: stretch; min-width: 0; flex: 1 1 auto; overflow-x: auto; scrollbar-width: none; }
-.nav-item { flex: none; min-height: 37px; padding: 0 11px; border: 0; border-bottom: 2px solid transparent; border-top: 2px solid transparent; background: none; color: var(--muted); font-size: 12.5px; font-weight: 600; white-space: nowrap; cursor: pointer; }
-.nav-item:hover { color: var(--text); background: rgba(255,255,255,.035); }
-.nav-item.active { color: #fff; border-bottom-color: var(--accent); background: var(--accent-soft); }
+.page-name { flex: 1 1 auto; font-size: 13px; color: var(--accent); }
 .badge { display: inline-block; margin-left: 6px; min-width: 16px; padding: 0 4px; border-radius: 8px; background: var(--cyan); color: #071014; font-size: 10.5px; font-weight: 800; line-height: 16px; text-align: center; }
 .health { flex: none; display: flex; gap: 6px; align-items: center; padding: 4px 6px; border: 0; background: none; color: var(--muted); font-size: 11.5px; cursor: pointer; }
 .health:hover { color: var(--text); }
@@ -230,10 +228,28 @@ body.panel-resizing * { pointer-events: none; }
 /* narrow windows: the bar takes two lines, the output loses its side lists */
 @media (max-width: 960px) {
   .topbar { flex-wrap: wrap; padding-top: 4px; }
-  nav { order: 1; flex-basis: 100%; }
-  .nav-item { min-height: 30px; }
   .top-actions { margin-left: auto; }
   .console-layout { grid-template-columns: minmax(0, 1fr); }
   .jobs-panel, .command-log, .panel-resizer { display: none; }
 }
 @media (max-height: 560px) { .execution-panel, .content.fill + .execution-panel { min-height: 96px; flex-basis: 0; } }
+
+/* The bar of pages (SideRail.tsx) */
+.side-rail { position: relative; flex: none; height: 100%; min-height: 0; display: block; border-right: 1px solid var(--line-strong); background: #0d1217; overflow: visible; }
+.side-rail-items { height: 100%; display: flex; flex-direction: column; overflow-x: hidden; overflow-y: auto; scrollbar-width: none; }
+.side-rail-items::-webkit-scrollbar { display: none; }
+.side-rail button { position: relative; flex: none; width: 100%; height: 36px; min-height: 0; margin: 0; padding: 0; display: flex; align-items: center; justify-content: center; gap: 10px;
+  border: 0; border-left: 2px solid transparent; border-radius: 0; background: none; box-shadow: none; color: var(--muted); font-size: 12.5px; font-weight: 600; text-transform: none; letter-spacing: 0; white-space: nowrap; cursor: pointer; }
+.side-rail button svg { flex: none; }
+.side-rail button span { overflow: hidden; text-overflow: ellipsis; }
+.side-rail button:hover { color: var(--text); background: var(--accent-soft); }
+.side-rail button.active { color: var(--accent); border-left-color: var(--accent); background: var(--accent-soft); }
+.side-rail button:focus-visible { outline: 1px solid var(--accent); outline-offset: -2px; }
+.side-rail.wide button { justify-content: flex-start; padding-left: 8px; }
+.side-rail .side-rail-names { border-bottom: 1px solid var(--line-strong); }
+.side-rail-badge { font-style: normal; min-width: 14px; padding: 0 3px; border-radius: 7px; background: var(--accent); color: #101010; font-size: 9.5px; font-weight: 800; line-height: 14px; text-align: center; }
+.side-rail:not(.wide) .side-rail-badge { position: absolute; right: 2px; top: 3px; }
+.side-rail-edge { position: absolute; z-index: 5; top: 0; bottom: 0; right: -4px; width: 8px; cursor: col-resize; touch-action: none; }
+.side-rail-edge::after { content: ""; position: absolute; inset: 0 3px; }
+.side-rail-edge:hover::after, .side-rail-edge:active::after, .side-rail-edge:focus-visible::after { background: var(--accent); }
+.side-rail-edge:focus-visible { outline: none; }

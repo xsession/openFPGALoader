@@ -1,4 +1,5 @@
 import { askSure } from './askSure';
+import { SideRail } from './SideRail';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { buildOpenFpgaArgs, quoteCommand } from '../shared/command';
@@ -12,14 +13,14 @@ type Tab = 'program' | 'hardware' | 'flash' | 'diagnostics' | 'xvc' | 'catalogs'
 type CatalogState = Partial<Record<CatalogKind, { output: string; loading: boolean; error?: string }>>;
 type CommandLogEntry = { at: string; label: string; command: string };
 
-const tabs: Array<{ id: Tab; label: string; detail: string }> = [
-  { id: 'program', label: 'Program', detail: 'Bitstream delivery' },
-  { id: 'hardware', label: 'Hardware', detail: 'Probe and transport' },
-  { id: 'flash', label: 'Flash', detail: 'Non-volatile memory' },
-  { id: 'diagnostics', label: 'Diagnostics', detail: 'Detection and inspection' },
-  { id: 'xvc', label: 'XVC + MCU', detail: 'Servers and microcontrollers' },
-  { id: 'catalogs', label: 'Catalogs', detail: 'Supported devices' },
-  { id: 'settings', label: 'Settings', detail: 'Executable and environment' }
+const tabs: Array<{ id: Tab; label: string; detail: string; icon: string }> = [
+  { id: 'program', label: 'Program', detail: 'Bitstream delivery', icon: 'M13 3L5 14h6l-1 7 8-11h-6z' },
+  { id: 'hardware', label: 'Hardware', detail: 'Probe and transport', icon: 'M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4' },
+  { id: 'flash', label: 'Flash', detail: 'Non-volatile memory', icon: 'M6 5h12v14H6zM10 9h4M10 12h4M10 15h4M3 8h3M3 12h3M3 16h3M18 8h3M18 12h3M18 16h3' },
+  { id: 'diagnostics', label: 'Diagnostics', detail: 'Detection and inspection', icon: 'M10.500 4a6.500 6.500 0 1 0 0 13 6.500 6.500 0 0 0 0-13M15.500 15.500L21 21' },
+  { id: 'xvc', label: 'XVC + MCU', detail: 'Servers and microcontrollers', icon: 'M4 4h16v6H4zM4 14h16v6H4zM7 7h.5M7 17h.5' },
+  { id: 'catalogs', label: 'Catalogs', detail: 'Supported devices', icon: 'M4 6h16M4 12h16M4 18h10' },
+  { id: 'settings', label: 'Settings', detail: 'Executable and environment', icon: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6M12 2v3M12 19v3M2 12h3M19 12h3M4.900 4.900l2.100 2.100M17 17l2.100 2.100M19.100 4.900L17 7M7 17l-2.100 2.100' }
 ];
 
 /** The options each page holds. A page whose options are not at their defaults shows how many: they are in the command
@@ -658,15 +659,14 @@ export default function App() {
     <datalist id="ofl-boards">{boardNames.map(name => <option key={name} value={name} />)}</datalist>
     <datalist id="ofl-cables">{cableNames.map(name => <option key={name} value={name} />)}</datalist>
     <datalist id="ofl-recent">{recent.map(name => <option key={name} value={name} />)}</datalist>
+    <SideRail storageKey="openfpgaloader-rail" active={activeTab} onSelect={id => setActiveTab(id as Tab)} items={tabs.map(tab => {
+      const changed = changedOptions(form, pageOptions[tab.id]);
+      return { ...tab, badge: changed, title: `${tab.label}: ${tab.detail}${changed ? `. ${changed} option${changed === 1 ? '' : 's'} changed here: ${changed === 1 ? 'it is' : 'they are'} in the command` : ''}` };
+    })} />
+    <div className="app-page">
     <header className="topbar">
       {!embedded && <strong className="brand">openFPGALoader</strong>}
-      <nav aria-label="Pages">{tabs.map(tab => {
-        const changed = changedOptions(form, pageOptions[tab.id]);
-        return <button key={tab.id} className={activeTab === tab.id ? 'nav-item active' : 'nav-item'} aria-current={activeTab === tab.id ? 'page' : undefined}
-          title={changed ? `${tab.detail}. ${changed} option${changed === 1 ? '' : 's'} changed here: ${changed === 1 ? 'it is' : 'they are'} in the command` : tab.detail} onClick={() => setActiveTab(tab.id)}>
-          {tab.label}{changed > 0 && <i className="badge">{changed}</i>}
-        </button>;
-      })}</nav>
+      <strong className="page-name">{tabs.find(tab => tab.id === activeTab)?.label}</strong>
       <button className={health?.available ? 'health online' : 'health offline'} title={`${health?.version || healthError || 'openFPGALoader was not found'}\n${health?.resolvedExecutable ?? 'Set its path in Settings'}`} onClick={() => setActiveTab('settings')}>
         <i />{health?.available ? (health.version ?? '').replace(/^openFPGALoader\s*/i, '') || 'ready' : 'not found'}</button>
       <div className="top-actions">
@@ -938,5 +938,6 @@ export default function App() {
         </div>}
       </section>
     </main>
+    </div>
   </div>;
 }
